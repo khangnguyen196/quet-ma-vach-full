@@ -214,16 +214,20 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   chủ ngủ (scale về 0) / khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt giờ / ngày về 0; trần tháng vẫn đúng vì đọc
   lại account). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu cùng `q` tới cùng lúc khi chưa có trong bộ
   nhớ đệm có thể gọi SerpApi 2 lần.
-- Lỗi trả `{ "loi": "<câu tiếng Việt>" }` (khác `/ocr` dùng `error`), có CORS, máy chủ không sập:
+- Lỗi trả `{ "loi": "<câu tiếng Việt>", "ma": "<loại lỗi>" }` (khác `/ocr` dùng `error`), có CORS, máy chủ không sập.
+  `ma` (vòng 2 lượt B, `tra_google.ERROR_CODES`) để app phân biệt loại lỗi mà không so câu `loi`, nhất là 429 trần
+  tháng (không có `Retry-After`) với 429 các trần khác. Thành công (200) không có `ma`. Máy chủ cũ không có `ma`: app
+  đoán theo mã HTTP.
 
-| Mã | Khi nào |
-|---|---|
-| 400 | `q` sai / thiếu, thân không phải JSON object, thân lồng quá sâu, thân > 4 KB |
-| 401 | (`AUTH_MODE=supabase`) thiếu / sai token |
-| 429 | quá giới hạn IP / phút, quá `TRA_GOOGLE_USER_PER_HOUR`, `TRA_GOOGLE_PER_HOUR` hoặc `TRA_GOOGLE_PER_DAY` của cả máy chủ (có `Retry-After`); hết trần tháng `TRA_GOOGLE_MONTH_CAP` (không có `Retry-After`) |
-| 500 | lỗi lạ trong máy chủ (log chỉ tên lỗi) |
-| 502 | SerpApi trả 401 / 403 (khóa bị từ chối), 3xx / 5xx / mã lạ, lỗi mạng, JSON lạ (thiếu `organic_results` mà không phải trường hợp "Google không có kết quả") |
-| 503 | thiếu `SERPAPI_KEY`; đọc account.json lỗi; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 15 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token |
+| Mã | `ma` | Khi nào |
+|---|---|---|
+| 400 | `bad_q` | `q` sai / thiếu, thân không phải JSON object, thân lồng quá sâu, thân > 4 KB |
+| 401 | `auth` | (`AUTH_MODE=supabase`) thiếu / sai token |
+| 429 | `ip_cap` / `user_cap` / `hour_cap` / `day_cap` | quá giới hạn IP / phút, quá `TRA_GOOGLE_USER_PER_HOUR`, `TRA_GOOGLE_PER_HOUR` hoặc `TRA_GOOGLE_PER_DAY` của cả máy chủ (có `Retry-After`) |
+| 429 | `month_cap` | hết trần tháng `TRA_GOOGLE_MONTH_CAP` (không có `Retry-After`) |
+| 500 | `server_error` | lỗi lạ trong máy chủ (log chỉ tên lỗi) |
+| 502 | `upstream` | SerpApi trả 401 / 403 (khóa bị từ chối), 3xx / 5xx / mã lạ, lỗi mạng, JSON lạ (thiếu `organic_results` mà không phải trường hợp "Google không có kết quả") |
+| 503 | `no_key` / `account_error` / `upstream_quota` / `upstream_timeout` / `auth_error` | thiếu `SERPAPI_KEY`; đọc account.json lỗi; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 15 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token (`auth_error`, cả 500 khi cấu hình đăng nhập sai) |
 
 - **Log**: chỉ dòng chung `POST /tra-google <mã> …` (đường dẫn, không query) + `tra-google: serpapi gọi` /
   `tra-google: cache trúng` / `tra-google: serpapi lỗi <loại>` / `tra-google: lỗi máy chủ <tên lỗi>` /

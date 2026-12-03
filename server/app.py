@@ -104,9 +104,10 @@ def attach_candidates(catalog, result: dict, timing: dict | None = None) -> dict
 TRA_GOOGLE_MAX_BODY = 4096  # thân JSON của /tra-google tối đa 4 KB (q ≤ 200 ký tự)
 
 
-def tg_error(status: int, message: str, headers=None) -> JSONResponse:
-    """Lỗi của /tra-google: {"loi": "<câu tiếng Việt>"} (khác /ocr dùng "error", theo hợp đồng của đợt ocr-kwe-gg)."""
-    return JSONResponse({"loi": message}, status_code=status, headers=headers)
+def tg_error(status: int, message: str, ma: str, headers=None) -> JSONResponse:
+    """Lỗi của /tra-google: {"loi": "<câu tiếng Việt>", "ma": "<loại lỗi>"} (khác /ocr dùng "error", theo hợp đồng của
+    đợt ocr-kwe-gg; "ma" thêm ở vòng 2 lượt B, một trong tra_google.ERROR_CODES, để app phân biệt loại lỗi)."""
+    return JSONResponse({"loi": message, "ma": ma}, status_code=status, headers=headers)
 
 
 async def read_tra_google_q(request: Request) -> str:
@@ -310,25 +311,25 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
             ip_key = rate_key(client_ip(request, st.trust_proxy, st.proxy_count))
             ok, retry = request.app.state.limiter.check(ip_key)  # dùng chung bộ đếm IP với /ocr
             if not ok:
-                return tg_error(429, tra_google.MSG_IP_CAP.format(n=st.rate_limit_per_min, retry=retry),
+                return tg_error(429, tra_google.MSG_IP_CAP.format(n=st.rate_limit_per_min, retry=retry), "ip_cap",
                                 {"Retry-After": str(retry)})
             try:
                 user_id = await auth.check_request(st.auth_mode, request, request.app.state.verifier)
             except auth.AuthError as e:
-                return tg_error(e.status, e.message, e.headers)
+                return tg_error(e.status, e.message, "auth" if e.status == 401 else "auth_error", e.headers)
             try:
                 q = await read_tra_google_q(request)
             except tra_google.QueryError as e:
-                return tg_error(e.status, e.message)
+                return tg_error(e.status, e.message, "bad_q")
             except ClientDisconnect:
                 log.info("tra-google: khách ngắt kết nối khi đang gửi")
-                return tg_error(400, tra_google.MSG_BAD_BODY)
+                return tg_error(400, tra_google.MSG_BAD_BODY, "bad_q")
             # AUTH_MODE=off (chạy thử): không có user id -> đếm theo IP để trần mỗi người vẫn có tác dụng
             user_key = f"u:{user_id}" if user_id is not None else f"ip:{ip_key}"
             ulim: tra_google.HourLimiter = request.app.state.tg_user_limiter
             ok, retry = ulim.check(user_key, record=False)
             if not ok:
-                return tg_error(429, tra_google.MSG_USER_CAP.format(n=st.tra_google_user_per_hour, retry=retry),
+                return tg_error(429, tra_google.MSG_USER_CAP.format(n=st.tra_google_user_per_hour, retry=retry), "user_cap",
                                 {"Retry-After": str(retry)})
             cached = request.app.state.tg_cache.get(q)
             if cached is not None:
@@ -336,19 +337,19 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
                 return {"ket_qua": [dict(r) for r in cached], "cache": True}
             if not st.serpapi_key:
                 log.warning("tra-google: thiếu SERPAPI_KEY")
-                return tg_error(503, tra_google.MSG_NO_KEY)
+                return tg_error(503, tra_google.MSG_NO_KEY, "no_key")
             # các trần cả máy chủ: CHỈ XEM trước (giờ -> ngày -> tháng), cho qua hết mới ghi lượt, để trần này chặn
             # thì không tiêu lượt của trần khác
             slim: tra_google.HourLimiter = request.app.state.tg_server_limiter
             ok, retry = slim.check("*", record=False)
             if not ok:
                 log.warning("tra-google: chạm trần cả máy chủ")
-                return tg_error(429, tra_google.MSG_SERVER_CAP.format(retry=retry), {"Retry-After": str(retry)})
+                return tg_error(429, tra_google.MSG_SERVER_CAP.format(retry=retry), "hour_cap", {"Retry-After": str(retry)})
             dlim: tra_google.UtcDayLimiter = request.app.state.tg_day_limiter
             ok, retry = dlim.check(record=False)
             if not ok:
                 log.warning("tra-google: chạm trần ngày")
-                return tg_error(429, tra_google.MSG_DAY_CAP.format(retry=retry), {"Retry-After": str(retry)})
+                return tg_error(429, tra_google.MSG_DAY_CAP.format(retry=retry), "day_cap", {"Retry-After": str(retry)})
             month: tra_google.MonthGuard = request.app.state.tg_month_guard
             if month.needs_refresh():
                 try:
@@ -357,11 +358,11 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
                 except tra_google.AccountError:
                     # không biết đã dùng bao nhiêu lượt trong tháng -> coi như hết, KHÔNG gọi tìm kiếm
                     log.warning("tra-google: account lỗi")
-                    return tg_error(503, tra_google.MSG_ACCOUNT_ERROR)
+                    return tg_error(503, tra_google.MSG_ACCOUNT_ERROR, "account_error")
                 month.set_usage(usage)
             if not month.allowed():
                 log.warning("tra-google: chạm trần tháng")
-                return tg_error(429, tra_google.MSG_MONTH_CAP)
+                return tg_error(429, tra_google.MSG_MONTH_CAP, "month_cap")
             slim.check("*", record=True)
             dlim.check(record=True)
             month.record()
@@ -370,15 +371,15 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
             try:
                 results = await run_in_threadpool(tra_google.search, q, st.serpapi_key, request.app.state.tra_google_fetch)
             except tra_google.SerpApiError as e:
-                status, message, retry_after = tra_google.ERROR_REPLIES[e.kind]
+                status, message, retry_after, ma = tra_google.ERROR_REPLIES[e.kind]
                 log.warning("tra-google: serpapi lỗi %s", e.kind)
-                return tg_error(status, message, {"Retry-After": str(retry_after)} if retry_after else None)
+                return tg_error(status, message, ma, {"Retry-After": str(retry_after)} if retry_after else None)
             request.app.state.tg_cache.set(q, [dict(r) for r in results])
             return {"ket_qua": results, "cache": False}
         except Exception as e:  # noqa: BLE001 - lỗi lạ (kể cả khi kiểm token): trả 500 NGAY để có header CORS.
             # Log chỉ tên lỗi: câu lỗi có thể chứa token / URL có khóa / q.
             log.error("tra-google: lỗi máy chủ %s", type(e).__name__)
-            return tg_error(500, tra_google.MSG_SERVER_ERROR)
+            return tg_error(500, tra_google.MSG_SERVER_ERROR, "server_error")
 
     return app
 

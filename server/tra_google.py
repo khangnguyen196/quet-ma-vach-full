@@ -376,14 +376,33 @@ def parse_results(data) -> list:
 
 
 # ---------------- câu lỗi cho người dùng ----------------
-# (mã HTTP, câu tiếng Việt, Retry-After hoặc None) theo kind của SerpApiError
+# Trường "ma" của thân lỗi {loi, ma} (vòng 2 lượt B): app phân biệt loại lỗi bằng trường này (không so câu loi),
+# nhất là 429 trần tháng (không có Retry-After) với 429 các trần khác. Chỉ THÊM trường: mã HTTP / câu loi không đổi.
+ERROR_CODES = (
+    "bad_q",            # 400: q / thân sai
+    "auth",             # 401: thiếu / sai token
+    "auth_error",       # 5xx khi kiểm token (Supabase lỗi, cấu hình sai)
+    "ip_cap",           # 429: quá giới hạn IP / phút
+    "user_cap",         # 429: quá TRA_GOOGLE_USER_PER_HOUR
+    "hour_cap",         # 429: quá TRA_GOOGLE_PER_HOUR cả máy chủ
+    "day_cap",          # 429: quá TRA_GOOGLE_PER_DAY
+    "month_cap",        # 429: hết TRA_GOOGLE_MONTH_CAP (không có Retry-After)
+    "no_key",           # 503: thiếu SERPAPI_KEY
+    "account_error",    # 503: không đọc được account.json
+    "upstream",         # 502: SerpApi lỗi / từ chối / mạng / JSON lạ
+    "upstream_quota",   # 503: SerpApi trả 429
+    "upstream_timeout", # 503: SerpApi không trả lời kịp
+    "server_error",     # 500: lỗi lạ trong máy chủ
+)
+# (mã HTTP, câu tiếng Việt, Retry-After hoặc None, "ma") theo kind của SerpApiError
 ERROR_REPLIES = {
-    "auth": (502, "Dịch vụ tra Google từ chối yêu cầu của máy chủ. Thử lại sau.", None),
-    "quota": (503, "Dịch vụ tra Google đang hết lượt. Thử lại sau.", 3600),
-    "upstream": (502, "Dịch vụ tra Google đang lỗi. Thử lại sau.", None),
-    "network": (502, "Máy chủ không kết nối được dịch vụ tra Google. Thử lại sau.", None),
-    "timeout": (503, f"Dịch vụ tra Google không trả lời trong {SERPAPI_TIMEOUT_S} giây. Thử lại sau.", 30),
-    "bad_json": (502, "Không đọc được kết quả tra Google. Thử lại sau.", None),
+    "auth": (502, "Dịch vụ tra Google từ chối yêu cầu của máy chủ. Thử lại sau.", None, "upstream"),
+    "quota": (503, "Dịch vụ tra Google đang hết lượt. Thử lại sau.", 3600, "upstream_quota"),
+    "upstream": (502, "Dịch vụ tra Google đang lỗi. Thử lại sau.", None, "upstream"),
+    "network": (502, "Máy chủ không kết nối được dịch vụ tra Google. Thử lại sau.", None, "upstream"),
+    "timeout": (503, f"Dịch vụ tra Google không trả lời trong {SERPAPI_TIMEOUT_S} giây. Thử lại sau.", 30,
+                "upstream_timeout"),
+    "bad_json": (502, "Không đọc được kết quả tra Google. Thử lại sau.", None, "upstream"),
 }
 MSG_NO_KEY = "Máy chủ chưa được cấu hình để tra Google."
 MSG_SERVER_CAP = "Máy chủ đã tra Google đủ số lượt cho phép trong 1 giờ. Thử lại sau {retry} giây."
