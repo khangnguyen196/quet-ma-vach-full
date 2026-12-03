@@ -42,7 +42,9 @@ describe("buildQuery", () => {
 
 describe("E1 regex", () => {
   test("dòng tên của extractRegex, cắt 8 từ", () => {
-    assert.equal(kw.e1Regex(rx, "Hảo Hảo\nMì tôm chua cay\n75g"), "hao hao");
+    // "hao hao" → buildQuery bỏ từ trùng → "hao" (đúng luật: bỏ trùng giữ lần đầu)
+    assert.equal(kw.e1Regex(rx, "Hảo Hảo\nMì tôm chua cay\n75g"), "hao");
+    assert.equal(kw.e1Regex(rx, "Omachi xốt bò\nMì tôm chua cay\n75g"), "omachi xot bo");
     assert.equal(kw.e1Regex(rx, "12\n123456 abcd\nMì tôm chua cay tôm hùm vị đặc biệt mới ngon lắm\nx"),
       "mi tom chua cay hum vi dac biet");
   });
