@@ -1481,6 +1481,9 @@ async function runGoogleSearch(id, signal, q) {
   } else {
     googleResults.innerHTML = renderGoogleError(res.text, q);
     sayGoogle("Chưa tra được Google, xem khung Kết quả Google.", true);
+    // 401 (tra lần đầu hoặc "Tra lại", vòng 3): nút tới phần đăng nhập như nhánh err.showRelogin của lỗi ảnh;
+    // KHÔNG tự gửi lại.
+    if (res.kind === "auth") { googleLogin.hidden = false; btnGoogleLogin.hidden = false; googleLoginText.textContent = ""; }
   }
   scrollToEl(googleResBox, "nearest");
 }

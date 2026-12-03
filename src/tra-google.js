@@ -7,7 +7,7 @@
 //   đợt ocr-kwe-gg vòng 2: 48/60, PLAN.md).
 // - cleanUserQuery(s): câu người dùng sửa (cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
 // - searchGoogle({ … }): gọi máy chủ, KHÔNG bao giờ ném; lỗi → { ok: false, kind, text } (câu của giao diện).
-// - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy, cắt chuỗi dài, ≤ 10).
+// - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy + đường dẫn, cắt chuỗi dài, ≤ 10).
 //
 // Ví dụ:
 //   googleUrl("mì hảo hảo")  → "https://www.google.com/search?q=m%C3%AC%20h%E1%BA%A3o%20h%E1%BA%A3o"
@@ -17,8 +17,9 @@ import { e4Simple, ocrText } from "./keywords.js";
 export const GOOGLE_SEARCH_URL = "https://www.google.com/search?q=";
 /** Câu tra người dùng gõ: tối đa chừng này ký tự (như máy chủ MAX_Q_LEN). */
 export const USER_QUERY_MAX = 200;
-/** Hết giờ chờ máy chủ tra Google (máy chủ tự hết giờ sau 15 giây với dịch vụ tìm; cộng thời gian máy chủ ngủ dậy). */
-export const TRA_GOOGLE_TIMEOUT_MS = 20000;
+/** Hết giờ chờ máy chủ tra Google (vòng 3: máy chủ tối đa ~20 giây = đọc số lượt tháng 5 + tìm 15; cộng thời gian máy
+ *  chủ ngủ dậy). */
+export const TRA_GOOGLE_TIMEOUT_MS = 30000;
 export const RESULTS_MAX = 10;
 const URL_MAX = 2048;
 const TITLE_MAX = 300;
@@ -26,7 +27,11 @@ const SNIPPET_MAX = 1000;
 const SOURCE_MAX = 120;
 const DISPLAY_MAX = 80;
 const THUMB_DATA_MAX = 8 * 1024;
-/** Ảnh nhỏ https chỉ từ máy có tên kết thúc bằng đuôi này (so tên máy sau khi tách URL, không so chuỗi con). */
+/** Ảnh nhỏ https (vòng 3, cùng luật máy chủ server/tra_google.py clean_thumb): máy ĐÚNG THUMB_HOST với đường dẫn bắt
+ *  đầu THUMB_PATH_PREFIX (ảnh dịch vụ tìm lưu lại), hoặc máy có tên kết thúc bằng THUMB_HOST_SUFFIX. So tên máy /
+ *  đường dẫn sau khi tách bằng new URL (đã gộp đoạn "." / ".."), không so chuỗi con. */
+const THUMB_HOST = "serpapi.com";
+const THUMB_PATH_PREFIX = "/searches/";
 const THUMB_HOST_SUFFIX = ".gstatic.com";
 const DATA_IMG_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]*={0,2}$/;
 const CTRL_RE = /[\u0000- \u007f]/;
@@ -72,11 +77,12 @@ export function pickKeywords(t1, rIndex, items) {
 
 const text = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
 
-/** URL http(s) hợp lệ (có tên máy, không khoảng trắng / ký tự điều khiển, ≤ 2048) → URL; sai → null. */
+/** URL http(s) hợp lệ (có tên máy, không khoảng trắng / ký tự điều khiển / "\", ≤ 2048) → URL; sai → null.
+ *  "\" (vòng 3): trình duyệt coi là "/", máy chủ thì không → từ chối hẳn ở cả hai nơi. */
 function httpUrl(v, protocols) {
   if (typeof v !== "string") return null;
   const s = v.trim();
-  if (!s || s.length > URL_MAX || CTRL_RE.test(s)) return null;
+  if (!s || s.length > URL_MAX || CTRL_RE.test(s) || s.includes("\\")) return null;
   let u;
   try {
     u = new URL(s);
@@ -93,7 +99,9 @@ function cleanThumb(v) {
   if (s.startsWith("data:")) return s.length <= THUMB_DATA_MAX && DATA_IMG_RE.test(s) ? s : "";
   const h = httpUrl(s, ["https:"]);
   if (!h) return "";
-  return h.u.hostname.toLowerCase().endsWith(THUMB_HOST_SUFFIX) ? h.s : "";
+  const host = h.u.hostname.toLowerCase();
+  if (host.endsWith(THUMB_HOST_SUFFIX)) return h.s;
+  return host === THUMB_HOST && h.u.pathname.startsWith(THUMB_PATH_PREFIX) ? h.s : "";
 }
 
 const hostOf = (u) => u.hostname.toLowerCase().replace(/^www\./, "");
@@ -113,7 +121,8 @@ function displayOf(u) {
 
 /**
  * ket_qua của máy chủ → [{ title, link, snippet, thumb, source, display }] (≤ 10, giữ thứ tự). Mục không phải object /
- * link không phải http(s) bị bỏ; ảnh nhỏ chỉ https *.gstatic.com hoặc data:image ≤ 8 KB (còn lại ""); chuỗi cắt dài;
+ * link không phải http(s) bị bỏ; ảnh nhỏ chỉ https THUMB_HOST + /searches/…, https *.gstatic.com hoặc data:image ≤ 8 KB
+ * (còn lại ""); chuỗi cắt dài;
  * nguồn trống → tên miền của link.
  */
 export function cleanItems(list) {
