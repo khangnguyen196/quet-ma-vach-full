@@ -1418,15 +1418,26 @@ Trạng thái: giai đoạn 1 đã lên https://khangnguyen196.github.io/quet-ma
   - 03/12/2026 vòng 2: LỆCH LUẬT 1 (`test-ocr/chup-mat-do/tra-google-luat-lech-1.md`, commit riêng, chưa chạy `--do`; không sửa `tra-google-luat.md`) trước khi đo: L1 cách khác phải có bản ẩn ≥ E4-ẩn (bản ẩn của E1 / E3 = chính nó); L2 thêm E6 = E4 rỗng thì E1, thứ tự hòa E4 < E5 < E1 < E6 < E2 < E3; L3 khớp bỏ dấu cách theo ranh giới từ ("fami" trong "family" không đạt); L4 ghi sha256 60 file chữ + thời gian E2 + cảnh báo "phụ thuộc danh mục" nếu chọn E4 mà E4-ẩn < E4 − 10. Lý do: luật cũ cho cách dùng danh mục thắng nhờ biết đáp án (cả 30 sp thử có trong danh mục). Commit 955e4f2, sha256 file lệch luật 2330798066dd3a82ceddfcdaeb41d7c01d92bb46092d9a497d542bfd44f346b8 (luật gốc giữ 514dfabf…d002b); khung đo kiểm cả 2 (434fb69 test đỏ, 20b3aeb cài, thêm `e6` ở `src/keywords.js`).
   - Quyết định điều phối vòng 2: sửa Dockerfile 03f15b9 ngoài phạm vi vòng 1 được ghi nhận (bắt buộc để ảnh Docker chạy); trần ngày `TRA_GOOGLE_PER_DAY` 6 (RAM) + trần tháng `TRA_GOOGLE_MONTH_CAP` 200 qua account API của SerpApi nếu tài liệu xác nhận miễn phí (80% của 250) — tài liệu xác nhận (https://serpapi.com/account-api: "Account API is free of charge, and using it will not be counted toward your monthly quota.") nên ĐÃ LÀM; Google không có kết quả → danh sách rỗng, lưu bộ nhớ đệm (dạng trả lời theo https://serpapi.com/api-status-and-error-codes: HTTP 200, status "Success", error "Google hasn't returned any results for this query."; trang https://serpapi.com/search-api không ghi dạng này); truy vấn tự động không dấu (người dùng gõ có dấu được); 'Hảo Hảo' bị bỏ trùng thành 'hao' là hạn chế đã biết (không có trong 30 ca).
   - 03/12/2026 vòng 2 máy chủ (3845265 test đỏ, 977f358 sửa): Google không có kết quả → `{ket_qua: [], cache: false}` + lưu bộ nhớ đệm (JSON lạ khác vẫn 502); trần ngày UTC `TRA_GOOGLE_PER_DAY` 6; trần tháng `TRA_GOOGLE_MONTH_CAP` 200 qua `account.json` (giữ 10 phút + cộng lượt đã gọi; account lỗi → 503, không gọi tìm kiếm; hết → 429 "đã dùng hết lượt tra Google của tháng"); 3 trần cả máy chủ (giờ → ngày → tháng) chỉ xem trước, cho qua hết mới ghi lượt; thân JSON lồng quá sâu → 400; ảnh nhỏ chỉ máy `serpapi.com` / `*.gstatic.com` hoặc `data:image` ≤ 8 KB; urllib không đi theo chuyển hướng (3xx → 502).
-  - Kết quả đo (60 ca = 30 ảnh × bộ chữ A / B; chờ vòng 2, `--do`):
+  - Kết quả đo (03/12/2026 vòng 2, `node test-ocr/chup-mat-do/tra-google-do.mjs --do` chạy 1 lần trên worktree sạch ở 2868cb3, thoát mã 0; 60 ca = 30 ảnh × bộ chữ A / B; luật gốc sha256 514dfabf0b53b2df23f8319c906144207379ff631a57feee003f0395d0ad002b + LỆCH LUẬT 1 sha256 2330798066dd3a82ceddfcdaeb41d7c01d92bb46092d9a497d542bfd44f346b8; danh mục 1.452 sp, bản ẩn 1.422 sp; yake 0.7.3; không gọi SerpApi / Open Food Facts / mạng; file kết quả ngoài git `D:\tmp\ocr-kwe-gg\ket-qua\tra-google-do.json`, có sha256 60 file chữ OCR):
 
     | Cách | 60 ca | Bộ A | Bộ B | Bản ẩn (60) | Ghi chú |
     |---|---|---|---|---|---|
-    | E4 nền | – | – | – | – | |
-    | E5 cleanQuery | – | – | – | – | |
-    | E1 regex | – | – | – | không có | |
-    | E2 dict | – | – | – | – | |
-    | E3 yake (Python) | – | – | – | không có | chỉ tham khảo (chưa có bản JS) |
-    | E2-rò | – | – | – | không có | chỉ tham khảo |
+    | E4 nền | 48 | 24 | 24 | 46 (E4-ẩn) | được chọn |
+    | E5 cleanQuery | 38 | 20 | 18 | 39 (E5-ẩn) | |
+    | E1 regex | 36 | 18 | 18 | 36 (= E1) | |
+    | E6 (E4, rỗng thì E1) | 48 | 24 | 24 | 46 (E6-ẩn) | E4 không rỗng ở ca nào → trùng E4 cả 60 ca |
+    | E2 dict | 41 | 20 | 21 | 41 (E2-ẩn) | thời gian E2 (Node): trung bình 15,9 ms, lớn nhất 89,02 ms |
+    | E3 yake (Python) | 43 | 21 | 22 | 43 (= E3) | chỉ tham khảo (chưa có bản JS) |
+    | E2-rò | 43 | 21 | 22 | không có | chỉ tham khảo |
 
-    Cách được chọn: (chờ vòng 2).
+    Cách được chọn: **E4** (luật gốc mục 5 + LỆCH LUẬT 1). Ngưỡng: tổng ≥ E4 + 3 = 51, bộ A ≥ 24, bộ B ≥ 24, bản ẩn ≥ E4-ẩn 46.
+    - E5: tổng 38 < 51, A 20 < 24, B 18 < 24, ẩn 39 < 46 → trượt.
+    - E1: tổng 36 < 51, A 18 < 24, B 18 < 24, ẩn 36 < 46 → trượt.
+    - E6: tổng 48 < 51 (A 24 ≥ 24, B 24 ≥ 24, ẩn 46 ≥ 46 qua) → trượt điều kiện tổng.
+    - E2: tổng 41 < 51, A 20 < 24, B 21 < 24, ẩn 41 < 46 → trượt.
+    - E3: tổng 43 < 51, A 21 < 24, B 22 < 24, ẩn 43 < 46, chưa có bản JS trùng 60/60 → trượt.
+    - Không có ứng viên → E4. Cảnh báo L4 "phụ thuộc danh mục": KHÔNG (E4-ẩn 46 ≥ E4 − 10 = 38).
+    - E4 trượt 12 / 60 ca (6 mã × 2 bộ: 7UP, Coca-Cola, Nutriboost, Mộc Châu Milk, Kokomi, three lady cooks). 3 ca tiêu biểu:
+      1. 8935049501503 Coca-Cola: chữ OCR chỉ ra "ca" (E4 = "ca", 1 từ) — logo chữ viết tay không đọc được.
+      2. 8934588022111 7UP: E4 = "cana thanh mat nhien huong chanh up" — "7" bị T1 bỏ (số), còn "up" không đủ ghép "7up".
+      3. 8936012061321 Mộc Châu Milk: E4 = "san ca milk nha vinamilk moc chau sa" (A) — có "moc chau" và "milk" nhưng không liền nhau đúng thứ tự, tên món "sữa tươi" bị đọc thành "sa tuoi" / bị cắt ở 8 từ.
