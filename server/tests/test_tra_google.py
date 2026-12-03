@@ -983,3 +983,76 @@ def test_doc_account_het_gio_5_giay():
     fake2 = FakeSerp()
     assert post(make_tg_app(fake2, Clock()), {"q": "mì"}).status_code == 200
     assert fake2.account_calls[0][1] == 5 and fake2.calls[0][1] == 15
+
+
+# ---------------- vòng 4: kết quả CUỐI rỗng chỉ lưu khi chắc chắn rỗng (mọi đường) ----------------
+# Kết quả cuối rỗng (không có khóa organic_results, danh sách rỗng, hoặc mọi mục bị lọc) -> chỉ lưu khi
+# search_metadata.status == "Success" VÀ (error chứa NO_RESULTS_PHRASE sau khi hạ chữ thường HOẶC
+# organic_results_state hạ chữ thường == "fully empty"). Có ≥ 1 mục: như cũ (lưu).
+
+def _success(**extra):
+    data = {"search_metadata": {"status": "Success"}}
+    data.update(extra)
+    return data
+
+
+LINK_SAI = [organic(0, link="javascript:alert(1)"), organic(1, link="ftp://x.example.com/a"), organic(2, link=None),
+            "khong-phai-dict"]
+LOI_HOA = "Google HASN'T RETURNED ANY RESULTS for this query."
+
+
+def test_v4_parse_ket_qua_cuoi_rong_chi_luu_khi_chac():
+    khong_luu = [
+        _success(organic_results=[]),                                   # (a) [] + Success, không dấu hiệu
+        _success(organic_results=LINK_SAI),                             # (c) mọi mục link sai
+        _success(organic_results=[],
+                 search_information={"organic_results_state": "Results for exact spelling"}),
+        {"organic_results": []},                                        # không có status
+        {"organic_results": [], "error": NO_RESULTS_ERROR},             # có câu nhưng không có status "Success"
+        {"search_metadata": {"status": "Processing"}, "organic_results": [],
+         "search_information": {"organic_results_state": "Fully empty"}},
+    ]
+    for data in khong_luu:
+        p = tra_google.parse_detail(data)
+        assert p.results == [] and p.cacheable is False, data
+    luu = [
+        _success(organic_results=[], search_information={"organic_results_state": "Fully empty"}),  # (b)
+        _success(organic_results=[], search_information={"organic_results_state": "FULLY EMPTY"}),
+        _success(organic_results=LINK_SAI, search_information={"organic_results_state": "Fully Empty"}),
+        _success(error=LOI_HOA),                                                                    # (d)
+        _success(organic_results=[], error=LOI_HOA),
+        _success(organic_results=LINK_SAI, error=NO_RESULTS_ERROR),
+    ]
+    for data in luu:
+        p = tra_google.parse_detail(data)
+        assert p.results == [] and p.cacheable is True, data
+    # có ≥ 1 mục: lưu như cũ (kể cả khi có mục bị lọc, không cần dấu hiệu)
+    p = tra_google.parse_detail(_success(organic_results=LINK_SAI + [organic(5)]))
+    assert len(p.results) == 1 and p.cacheable is True
+
+
+@pytest.mark.parametrize("data", [
+    _success(organic_results=[]),        # (a)
+    _success(organic_results=LINK_SAI),  # (c)
+])
+def test_v4_rong_khong_chac_khong_luu_goi_lai(data, caplog):
+    caplog.set_level(logging.INFO)
+    fake = FakeSerp((200, json.dumps(data).encode()))
+    app = make_tg_app(fake, Clock())
+    assert post(app, {"q": Q_RIENG}).json() == {"ket_qua": [], "cache": False}
+    assert post(app, {"q": Q_RIENG}).json() == {"ket_qua": [], "cache": False}
+    assert len(fake.calls) == 2
+    assert "tra-google: không có organic (không lưu)" in caplog.text
+    assert Q_RIENG not in caplog.text
+
+
+@pytest.mark.parametrize("data", [
+    _success(organic_results=[], search_information={"organic_results_state": "Fully empty"}),  # (b)
+    _success(error=LOI_HOA),                                                                    # (d)
+])
+def test_v4_rong_chac_chan_luu(data):
+    fake = FakeSerp((200, json.dumps(data).encode()))
+    app = make_tg_app(fake, Clock())
+    assert post(app, {"q": "zz rong"}).json() == {"ket_qua": [], "cache": False}
+    assert post(app, {"q": "zz rong"}).json() == {"ket_qua": [], "cache": True}
+    assert len(fake.calls) == 1
