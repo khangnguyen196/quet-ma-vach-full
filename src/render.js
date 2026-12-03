@@ -2,6 +2,7 @@
 import { NOVA_VI, NUTRIENT_ROWS, NO_NAME, ALLERGEN_VI, ALLERGEN_KEYS, matchAllergies } from "./off.js";
 import { compareRows } from "./compare.js";
 import { daysLeft, expiryStatus, expiryText, formatDate, sortPantry, QTY_MAX, YEAR_MIN, YEAR_MAX } from "./pantry.js";
+import { googleUrl } from "./tra-google.js";
 
 // Giới hạn năm của ô chọn ngày, khớp với kiểm tra ở storage.js (checkDateQty vẫn kiểm lại khi lưu).
 const DATE_MIN = `${YEAR_MIN}-01-01`;
@@ -648,6 +649,67 @@ export function renderFrontEdit({ lines, reencoded } = {}) {
 <div class="actions front-retry"><button class="btn" type="button" data-front-retry>Tìm lại</button></div>
 </details>${raw}
 <p class="src front-source">Tìm trong danh mục dữ liệu Open Food Facts (<a href="${esc(ODBL_URL)}" target="_blank" rel="noopener">ODbL</a>) và trên Open Food Facts</p>`;
+}
+
+// ---- Tra Google (đợt ocr-kwe-gg vòng 2): 3 khung của màn #screenGoogle. Mọi dữ liệu qua esc(). ----
+// Link ra ngoài (kết quả, link Google) luôn mở tab mới, rel="noopener noreferrer"; ảnh nhỏ alt="" (trang trí, tiêu đề
+// đã nói đủ), loading="lazy", referrerpolicy="no-referrer". items = cleanItems của src/tra-google.js.
+
+/** id ô câu tra (main.js đặt focus khi cần gõ). */
+export const GOOGLE_QUERY_ID = "googleQuery";
+
+const extLink = (href, inner, cls = "") =>
+  `<a${cls ? ` class="${cls}"` : ""} href="${esc(href)}" target="_blank" rel="noopener noreferrer">${inner}</a>`;
+
+/** Khung (1) "Chữ OCR đọc được": toàn bộ chữ máy chủ trả (theo hàng). */
+export function renderGoogleOcr(text) {
+  const t = String(text ?? "").trim();
+  return t ? `<pre class="g-ocr">${esc(t)}</pre>` : '<p class="g-empty">Không đọc được chữ nào trên ảnh.</p>';
+}
+
+/** Khung (2) "Từ khóa rút ra": danh sách từ + ô câu tra (sửa được, tối đa 200 ký tự) + nút "Tra lại" (form submit). */
+export function renderGoogleKeywords(words, query) {
+  const ws = (Array.isArray(words) ? words : []).map((w) => String(w ?? "").trim()).filter(Boolean);
+  const list = ws.length
+    ? `<ul class="g-words">${ws.map((w) => `<li>${esc(w)}</li>`).join("")}</ul>`
+    : '<p class="g-empty">Không rút được từ khóa nào. Gõ câu tra vào ô dưới rồi bấm “Tra lại”.</p>';
+  return `${list}
+<form class="g-form" data-g-form autocomplete="off">
+<label for="${GOOGLE_QUERY_ID}">Câu tra (sửa được rồi bấm “Tra lại”)</label>
+<div class="g-form-row"><input id="${GOOGLE_QUERY_ID}" type="search" maxlength="200" enterkeyhint="search" spellcheck="false" value="${esc(query ?? "")}">
+<button class="btn" type="submit" data-g-retry>Tra lại</button></div>
+</form>`;
+}
+
+/** Link "Tự mở Google" với câu q (mở tab mới). */
+function googleSelfLink(q) {
+  const s = String(q ?? "").trim();
+  return `<p class="g-self">${extLink(googleUrl(s), s ? `Tự mở Google với câu “${esc(s)}”` : "Tự mở Google")}</p>`;
+}
+
+/**
+ * Khung (3) "Kết quả Google": mỗi mục như trang Google (tên trang + link hiển thị, tiêu đề xanh mở tab mới, mô tả, ảnh
+ * nhỏ nếu có). 0 kết quả → "Google không có kết quả cho câu này" + link Google. opts.cache: kết quả lấy từ bộ nhớ đệm.
+ */
+export function renderGoogleResults(items, q, { cache = false } = {}) {
+  const list = Array.isArray(items) ? items : [];
+  if (!list.length) return `<p class="g-empty">Google không có kết quả cho câu này.</p>${googleSelfLink(q)}`;
+  const lis = list.map((it) => {
+    const thumb = it.thumb
+      ? `<img class="g-thumb" src="${esc(it.thumb)}" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer">`
+      : "";
+    return `<li class="g-item"><div class="g-main">
+<p class="g-site"><span class="g-source">${esc(it.source)}</span><span class="g-url">${esc(it.display)}</span></p>
+${extLink(it.link, esc(it.title || it.display || it.link), "g-title")}
+${it.snippet ? `<p class="g-snippet">${esc(it.snippet)}</p>` : ""}</div>${thumb}</li>`;
+  }).join("");
+  const note = cache ? '<p class="g-note">Kết quả lưu sẵn trên máy chủ (không tốn lượt tra).</p>' : "";
+  return `<ol class="g-list">${lis}</ol>${note}`;
+}
+
+/** Lỗi khi tra: câu (của giao diện) + link Google mở tab mới với đúng câu tra. */
+export function renderGoogleError(text, q) {
+  return `<div class="g-error"><p class="g-error-text">${esc(text)}</p>${googleSelfLink(q)}</div>`;
 }
 
 // ---- Tài khoản (đăng nhập Google qua Supabase, đợt dang-nhap; không bắt buộc) ----

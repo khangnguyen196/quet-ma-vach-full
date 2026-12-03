@@ -1,0 +1,261 @@
+// "Tra Google" (đợt ocr-kwe-gg vòng 2): phần thuần của trang Tra Google. Không DOM, không gọi mạng lúc nạp, không import
+// thư viện. App KHÔNG gọi dịch vụ tìm kiếm trực tiếp: chỉ gọi POST <máy chủ OCR>/tra-google (máy chủ giữ khóa, bộ nhớ
+// đệm, các trần lượt; server/README.md mục /tra-google).
+// - googleUrl(q): link tự mở Google (khi máy chủ lỗi / 0 kết quả).
+// - traGoogleUrl(base): <gốc máy chủ OCR>/tra-google.
+// - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách E4 của src/keywords.js (cách được chọn ở
+//   đợt ocr-kwe-gg vòng 2: 48/60, PLAN.md).
+// - cleanUserQuery(s): câu người dùng sửa (cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
+// - searchGoogle({ … }): gọi máy chủ, KHÔNG bao giờ ném; lỗi → { ok: false, kind, text } (câu của giao diện).
+// - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy, cắt chuỗi dài, ≤ 10).
+//
+// Ví dụ:
+//   googleUrl("mì hảo hảo")  → "https://www.google.com/search?q=m%C3%AC%20h%E1%BA%A3o%20h%E1%BA%A3o"
+//   await searchGoogle({ base, token, q: "omachi mi khoai tay" }) → { ok: true, items: [{ title, link, … }], cache: false }
+import { e4Simple, ocrText } from "./keywords.js";
+
+export const GOOGLE_SEARCH_URL = "https://www.google.com/search?q=";
+/** Câu tra người dùng gõ: tối đa chừng này ký tự (như máy chủ MAX_Q_LEN). */
+export const USER_QUERY_MAX = 200;
+/** Hết giờ chờ máy chủ tra Google (máy chủ tự hết giờ sau 15 giây với dịch vụ tìm; cộng thời gian máy chủ ngủ dậy). */
+export const TRA_GOOGLE_TIMEOUT_MS = 20000;
+export const RESULTS_MAX = 10;
+const URL_MAX = 2048;
+const TITLE_MAX = 300;
+const SNIPPET_MAX = 1000;
+const SOURCE_MAX = 120;
+const DISPLAY_MAX = 80;
+const THUMB_DATA_MAX = 8 * 1024;
+/** Ảnh nhỏ https chỉ từ máy có tên kết thúc bằng đuôi này (so tên máy sau khi tách URL, không so chuỗi con). */
+const THUMB_HOST_SUFFIX = ".gstatic.com";
+const DATA_IMG_RE = /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/]*={0,2}$/;
+const CTRL_RE = /[\u0000- \u007f]/;
+
+/** Link tự mở Google với câu q (mã hóa đủ & # ? dấu tiếng Việt). */
+export function googleUrl(q) {
+  return GOOGLE_SEARCH_URL + encodeURIComponent(String(q ?? ""));
+}
+
+/** <base>/tra-google khi base là địa chỉ http(s):// có tên máy (bỏ "/" cuối); sai → "". */
+export function traGoogleUrl(base) {
+  if (typeof base !== "string") return "";
+  const b = base.trim().replace(/\/+$/, "");
+  let u;
+  try {
+    u = new URL(b);
+  } catch {
+    return "";
+  }
+  if ((u.protocol !== "http:" && u.protocol !== "https:") || !u.hostname) return "";
+  return b + "/tra-google";
+}
+
+/** Câu người dùng sửa: gộp khoảng trắng, bỏ 2 đầu, tối đa 200 ký tự; giữ dấu, không ép 8 từ. Không phải chuỗi → "". */
+export function cleanUserQuery(s) {
+  if (typeof s !== "string") return "";
+  return s.replace(/\s+/g, " ").trim().slice(0, USER_QUERY_MAX).trim();
+}
+
+/**
+ * Chữ OCR của máy chủ (items [{ text, poly, score }]) → { text, words, query }: text = chữ theo hàng (khung 1),
+ * query = e4Simple (từ có trong từ vựng chỉ mục T1, bỏ rác, ≤ 8 từ), words = các từ của query.
+ * t1 = module public/chup-mat-do/t1.mjs, rIndex = buildRankIndex của src/front-rank.js (main.js: loadFrontSearch).
+ */
+export function pickKeywords(t1, rIndex, items) {
+  const list = Array.isArray(items) ? items : [];
+  const rows = t1.rowLineInfo(t1.ocrItems([{ items: list }]));
+  const query = e4Simple(t1, rIndex, rows);
+  return { text: ocrText(rows), words: query ? query.split(" ") : [], query };
+}
+
+// ---- lọc kết quả ----
+
+const text = (v, max) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+
+/** URL http(s) hợp lệ (có tên máy, không khoảng trắng / ký tự điều khiển, ≤ 2048) → URL; sai → null. */
+function httpUrl(v, protocols) {
+  if (typeof v !== "string") return null;
+  const s = v.trim();
+  if (!s || s.length > URL_MAX || CTRL_RE.test(s)) return null;
+  let u;
+  try {
+    u = new URL(s);
+  } catch {
+    return null;
+  }
+  if (!protocols.includes(u.protocol) || !u.hostname) return null;
+  return { s, u };
+}
+
+function cleanThumb(v) {
+  if (typeof v !== "string") return "";
+  const s = v.trim();
+  if (s.startsWith("data:")) return s.length <= THUMB_DATA_MAX && DATA_IMG_RE.test(s) ? s : "";
+  const h = httpUrl(s, ["https:"]);
+  if (!h) return "";
+  return h.u.hostname.toLowerCase().endsWith(THUMB_HOST_SUFFIX) ? h.s : "";
+}
+
+const hostOf = (u) => u.hostname.toLowerCase().replace(/^www\./, "");
+
+/** Link hiển thị kiểu Google: "vi.example.com › sp › 1" (tên máy bỏ www., tối đa 3 đoạn đường dẫn, ≤ 80 ký tự). */
+function displayOf(u) {
+  const segs = u.pathname.split("/").filter(Boolean).slice(0, 3).map((p) => {
+    try {
+      return decodeURIComponent(p);
+    } catch {
+      return p;
+    }
+  });
+  const s = [hostOf(u), ...segs].join(" › ");
+  return s.length > DISPLAY_MAX ? s.slice(0, DISPLAY_MAX - 1) + "…" : s;
+}
+
+/**
+ * ket_qua của máy chủ → [{ title, link, snippet, thumb, source, display }] (≤ 10, giữ thứ tự). Mục không phải object /
+ * link không phải http(s) bị bỏ; ảnh nhỏ chỉ https *.gstatic.com hoặc data:image ≤ 8 KB (còn lại ""); chuỗi cắt dài;
+ * nguồn trống → tên miền của link.
+ */
+export function cleanItems(list) {
+  const out = [];
+  for (const r of Array.isArray(list) ? list : []) {
+    if (out.length >= RESULTS_MAX) break;
+    if (!r || typeof r !== "object") continue;
+    const h = httpUrl(r.link, ["http:", "https:"]);
+    if (!h) continue;
+    out.push({
+      title: text(r.tieu_de, TITLE_MAX),
+      link: h.s,
+      snippet: text(r.mo_ta, SNIPPET_MAX),
+      thumb: cleanThumb(r.anh_nho),
+      source: text(r.nguon, SOURCE_MAX) || hostOf(h.u).slice(0, SOURCE_MAX),
+      display: displayOf(h.u),
+    });
+  }
+  return out;
+}
+
+// ---- gọi máy chủ ----
+
+/** Số giây chờ → chữ: < 120 giây "N giây", < 1 giờ "M phút", còn lại "H giờ M phút". */
+export function waitText(sec) {
+  if (!(Number.isFinite(sec) && sec > 0)) return "ít phút";
+  if (sec < 120) return `${sec} giây`;
+  const mins = Math.ceil(sec / 60);
+  if (mins < 60) return `${mins} phút`;
+  return `${Math.floor(mins / 60)} giờ ${mins % 60} phút`;
+}
+
+const TEXTS = {
+  badQuery: "Câu tra không hợp lệ (trống hoặc quá 200 ký tự). Sửa ô câu tra rồi bấm “Tra lại”.",
+  emptyQuery: "Câu tra đang trống. Gõ từ khóa vào ô rồi bấm “Tra lại”.",
+  auth: "Phiên đăng nhập đã hết hạn hoặc không hợp lệ. Hãy đăng nhập lại rồi thử lại.",
+  noToken: "Cần đăng nhập để dùng Tra Google.",
+  monthCap: "Máy chủ đã dùng hết lượt tra Google của tháng. Có thể tự mở Google bằng link bên dưới.",
+  noKey: "Máy chủ chưa được cấu hình để tra Google.",
+  upstream: "Dịch vụ tra Google đang lỗi hoặc tạm hết lượt. Thử lại sau, hoặc tự mở Google bằng link bên dưới.",
+  notFound: "Máy chủ chưa có chức năng Tra Google (máy chủ cũ).",
+  network: "Không kết nối được máy chủ (mất mạng hoặc máy chủ bận). Thử lại.",
+  aborted: "Đã hủy.",
+  authError: "Máy chủ không kiểm được đăng nhập lúc này. Thử lại sau.",
+  badBody: "Máy chủ trả dữ liệu không đúng dạng. Thử lại sau.",
+  badBase: "Địa chỉ máy chủ không hợp lệ.",
+  noFetch: "Trình duyệt không gửi được yêu cầu tới máy chủ.",
+};
+
+const RATE_LEAD = {
+  ip_cap: "Gửi nhanh quá",
+  user_cap: "Bạn đã tra Google đủ số lượt trong 1 giờ",
+  hour_cap: "Máy chủ đã tra Google đủ số lượt cho phép trong 1 giờ",
+  day_cap: "Máy chủ đã tra Google đủ số lượt cho phép hôm nay",
+};
+
+/** "ma" của máy chủ (vòng 2 lượt B) → kind. Mã lạ → null (đoán theo mã HTTP). */
+const KIND_BY_MA = {
+  bad_q: "badQuery", auth: "auth", auth_error: "other", ip_cap: "rate", user_cap: "rate", hour_cap: "rate",
+  day_cap: "rate", month_cap: "monthCap", no_key: "noKey", account_error: "upstream", upstream: "upstream",
+  upstream_quota: "upstream", upstream_timeout: "upstream", server_error: "other",
+};
+
+function fail(kind, text, extra = {}) {
+  return { ok: false, kind, text, ...extra };
+}
+
+function parseRetryAfter(value) {
+  const s = String(value ?? "").trim();
+  return /^\d{1,9}$/.test(s) ? Number(s) : null;
+}
+
+/** Lỗi HTTP → { kind, text }: theo "ma" nếu có (và biết), không thì theo mã HTTP. Không dùng câu "loi" của máy chủ. */
+function failFromStatus(status, ma, retryAfter) {
+  const known = Object.prototype.hasOwnProperty.call(KIND_BY_MA, ma) ? ma : null;
+  let kind = known ? KIND_BY_MA[known] : null;
+  if (!kind) {
+    if (status === 400) kind = "badQuery";
+    else if (status === 401) kind = "auth";
+    else if (status === 404) kind = "notFound";
+    else if (status === 429) kind = retryAfter != null ? "rate" : "monthCap"; // trần tháng không có Retry-After
+    else if (status === 502 || status === 503) kind = "upstream";
+    else kind = "other";
+  }
+  const extra = { status, retryAfter };
+  if (kind === "rate") return fail("rate", `${RATE_LEAD[known] || "Tra Google hơi nhiều"}, chờ ${waitText(retryAfter)} rồi thử lại.`, extra);
+  if (kind === "other") {
+    return fail("other", known === "auth_error" ? TEXTS.authError : `Máy chủ trả lỗi (HTTP ${status}). Thử lại sau.`, extra);
+  }
+  return fail(kind, TEXTS[kind], extra);
+}
+
+/**
+ * POST <base>/tra-google { q } kèm token đăng nhập. KHÔNG bao giờ ném.
+ * Trả { ok: true, items (cleanItems), cache } hoặc { ok: false, kind, text, status?, retryAfter? }.
+ * kind: badQuery | auth | rate | monthCap | noKey | upstream | notFound | timeout | network | aborted | other.
+ * - q sau cleanUserQuery rỗng → badQuery; token rỗng → auth; base sai / fetch không phải hàm → other: KHÔNG gọi mạng.
+ * - Hết timeoutMs (kể cả lúc đọc thân) → timeout; signal của người gọi hủy → aborted.
+ */
+export async function searchGoogle({ base, token, q, fetch, signal, timeoutMs = TRA_GOOGLE_TIMEOUT_MS } = {}) {
+  const query = cleanUserQuery(q);
+  if (!query) return fail("badQuery", TEXTS.emptyQuery);
+  const tok = typeof token === "string" ? token.trim() : "";
+  if (!tok) return fail("auth", TEXTS.noToken);
+  const endpoint = traGoogleUrl(base);
+  if (!endpoint) return fail("other", TEXTS.badBase);
+  // Không truyền fetch → fetch của trình duyệt; truyền mà không phải hàm (lỗi lập trình) → other, không gọi mạng.
+  const doFetch = fetch === undefined ? globalThis.fetch : fetch;
+  if (typeof doFetch !== "function") return fail("other", TEXTS.noFetch);
+  if (signal?.aborted) return fail("aborted", TEXTS.aborted);
+
+  const ctrl = new AbortController();
+  let timedOut = false;
+  const timer = setTimeout(() => { timedOut = true; ctrl.abort(); }, timeoutMs);
+  const onAbort = () => ctrl.abort();
+  signal?.addEventListener?.("abort", onAbort, { once: true });
+  try {
+    const res = await doFetch(endpoint, {
+      method: "POST",
+      headers: { Authorization: "Bearer " + tok, "Content-Type": "application/json" },
+      body: JSON.stringify({ q: query }),
+      signal: ctrl.signal,
+    });
+    let body = null;
+    try {
+      body = await res.json();
+    } catch (e) {
+      if (ctrl.signal.aborted) throw e; // hết giờ / hủy lúc đọc thân: xử lý ở catch ngoài
+      body = null;
+    }
+    if (res.status === 200) {
+      if (body && Array.isArray(body.ket_qua)) return { ok: true, items: cleanItems(body.ket_qua), cache: body.cache === true };
+      return fail("other", TEXTS.badBody, { status: 200 });
+    }
+    const ma = body && typeof body.ma === "string" ? body.ma : null;
+    return failFromStatus(res.status, ma, parseRetryAfter(res.headers?.get?.("Retry-After")));
+  } catch {
+    if (timedOut) return fail("timeout", `Máy chủ không trả lời sau ${Math.round(timeoutMs / 1000)} giây. Kiểm tra mạng rồi thử lại.`);
+    if (signal?.aborted) return fail("aborted", TEXTS.aborted);
+    return fail("network", TEXTS.network);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.("abort", onAbort);
+  }
+}
