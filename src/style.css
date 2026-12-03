@@ -271,10 +271,11 @@ table.info td { padding: 6px 0; border-bottom: 1px solid var(--rule); vertical-a
 table.info td:first-child { color: var(--ink-2); width: 38%; padding-right: 10px; }
 table.info tr:last-child td { border-bottom: 0; }
 
-/* Thanh trên cùng: tên app + nút Tủ đồ + nút So sánh. Màn hẹp (320 px) thì 2 nút xuống dòng dưới tên app. */
+/* Thanh trên cùng: tên app + nút Tủ đồ / So sánh / Tra Google. Màn hẹp thì các nút xuống dòng dưới tên app (và tự xuống
+   dòng nếu vẫn không đủ chỗ). */
 .topbar { display: flex; flex-wrap: wrap; gap: 10px 12px; align-items: flex-start; justify-content: space-between; }
 .topbar h1 { min-width: 0; overflow-wrap: anywhere; }
-.topnav { display: flex; gap: 8px; flex: 0 0 auto; }
+.topnav { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; }
 .topbar .pantry-btn { flex: 0 0 auto; min-height: 44px; font-variant-numeric: tabular-nums; }
 
 /* Form thêm vào tủ đồ / sửa món */
@@ -549,3 +550,56 @@ table.cmp-table .empty { font-size: 13px; }
   margin: 8px 0 0; padding: 8px; max-height: 240px; overflow: auto;
   background: var(--well); border-radius: 4px; font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere;
 }
+
+/* Màn Tra Google (đợt ocr-kwe-gg): 3 khung hiện lần lượt. Chỉ dùng biến màu có sẵn (tự đổi theo bản tối); tiêu đề kết
+   quả màu xanh = --focus. Chữ / URL dài xuống dòng được (overflow-wrap: anywhere), không cuộn ngang ở 360 px. */
+.google-pick[hidden], .google-pick .btn[hidden], .google-login[hidden], .google-login .btn[hidden], .g-box[hidden] { display: none; }
+.google-login { margin-top: 12px; padding: 12px 14px; border: 1px solid var(--rule); border-radius: 6px; background: var(--well); }
+.google-login p { font-size: 15px; }
+.google-login p:empty { display: none; }
+.google-login .actions { margin-top: 8px; }
+.google-login p:empty + .actions { margin-top: 0; }
+.g-box { margin-top: 18px; padding-top: 12px; border-top: 4px solid var(--rule-strong); scroll-margin: 12px; }
+.g-box:focus { outline: none; }
+.g-box h3 { font-size: 17px; }
+.g-empty { font-size: 15px; color: var(--ink-2); }
+.g-ocr {
+  margin: 6px 0 0; padding: 10px; max-height: 260px; overflow: auto;
+  background: var(--well); border-radius: 4px; font: inherit; font-size: 14px;
+  white-space: pre-wrap; overflow-wrap: anywhere;
+}
+.g-words { list-style: none; margin: 6px 0 0; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.g-words li {
+  padding: 4px 10px; border: 1px solid var(--rule); border-radius: 999px; background: var(--well);
+  font-size: 14px; overflow-wrap: anywhere; max-width: 100%;
+}
+.g-form { margin-top: 12px; display: grid; gap: 6px; }
+.g-form label { font-size: 14px; font-weight: 500; }
+.g-form-row { display: flex; gap: 8px; }
+.g-form-row input {
+  flex: 1; min-width: 0; min-height: 46px; padding: 0 12px;
+  border: 1px solid var(--rule); border-radius: 6px; background: var(--well);
+}
+.g-form-row .btn { flex: 0 0 auto; }
+.g-list { list-style: none; margin: 6px 0 0; padding: 0; display: grid; gap: 18px; }
+.g-item { display: flex; gap: 12px; align-items: flex-start; }
+.g-main { flex: 1; min-width: 0; }
+.g-site { display: grid; font-size: 13px; line-height: 1.3; }
+.g-source { color: var(--ink); font-weight: 500; overflow-wrap: anywhere; }
+.g-url { color: var(--ink-2); overflow-wrap: anywhere; }
+.g-title {
+  display: inline-block; margin-top: 4px; padding: 2px 0; min-height: 24px;
+  color: var(--focus); font-size: 18px; line-height: 1.3; text-decoration: none; overflow-wrap: anywhere;
+}
+.g-title:hover, .g-title:focus-visible { text-decoration: underline; }
+.g-snippet { margin-top: 4px; font-size: 14px; color: var(--ink-2); overflow-wrap: anywhere; }
+.g-thumb {
+  flex: 0 0 auto; width: 64px; height: 64px; object-fit: cover;
+  border: 1px solid var(--rule); border-radius: 6px; background: var(--well);
+}
+.g-note { margin-top: 12px; font-size: 13px; color: var(--ink-2); }
+.g-error { padding: 12px 14px; border-radius: 6px; background: var(--warn-bg); }
+.g-error-text { color: var(--warn); overflow-wrap: anywhere; }
+.g-self { margin-top: 8px; overflow-wrap: anywhere; }
+.g-self a { display: inline-block; padding: 10px 0; min-height: 44px; color: var(--focus); font-weight: 700; }
+.g-error .g-self { margin-top: 4px; }

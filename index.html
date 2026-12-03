@@ -32,6 +32,7 @@
       <nav class="topnav" aria-label="Màn hình">
         <button id="btnPantry" class="btn pantry-btn" type="button">Tủ đồ (<span id="pantryCount">0</span>)</button>
         <button id="btnCompare" class="btn pantry-btn" type="button">So sánh</button>
+        <button id="btnGoogle" class="btn pantry-btn" type="button">Tra Google</button>
       </nav>
     </div>
     <p>Quét mã trên gói mì, chai nước, hộp bánh… để xem thành phần và dinh dưỡng.</p>
@@ -133,6 +134,36 @@
     </form>
     <p id="compareMsg" class="msg" role="status" aria-live="polite"></p>
     <div id="compareResult"></div>
+  </section>
+
+  <!-- Tra Google (đợt ocr-kwe-gg): ảnh mặt trước → máy chủ OCR → từ khóa (src/tra-google.js) → máy chủ /tra-google.
+       Cần đăng nhập như "Chụp mặt trước". main.js chỉ đổi chữ #googleMsg; 3 khung ẩn sẵn, hiện lần lượt. -->
+  <section id="screenGoogle" aria-labelledby="googleTitle" hidden>
+    <div class="pantry-head">
+      <h2 id="googleTitle" tabindex="-1">Tra Google</h2>
+      <button id="btnGoogleBack" class="btn" type="button"><span aria-hidden="true">←</span> Tra cứu</button>
+    </div>
+    <p class="pantry-legend">Chụp hoặc chọn ảnh mặt trước bao bì: app đọc chữ, rút từ khóa rồi tra Google. Ảnh chỉ gửi lên máy chủ để đọc chữ, máy chủ không lưu ảnh.</p>
+    <div class="actions google-pick">
+      <label id="googleLabel" class="btn primary" hidden>Chụp / chọn ảnh<input id="googleFile" type="file" accept="image/*"></label>
+    </div>
+    <div id="googleLogin" class="google-login" hidden>
+      <p id="googleLoginText">Cần đăng nhập để dùng.</p>
+      <div class="actions"><button id="btnGoogleLogin" class="btn" type="button">Tới phần đăng nhập</button></div>
+    </div>
+    <p id="googleMsg" class="msg" role="status" aria-live="polite"></p>
+    <section id="googleOcrBox" class="g-box" aria-labelledby="googleOcrTitle" hidden>
+      <h3 id="googleOcrTitle">Chữ OCR đọc được</h3>
+      <div id="googleOcr"></div>
+    </section>
+    <section id="googleKwBox" class="g-box" aria-labelledby="googleKwTitle" hidden>
+      <h3 id="googleKwTitle">Từ khóa rút ra</h3>
+      <div id="googleKeywords"></div>
+    </section>
+    <section id="googleResBox" class="g-box" aria-labelledby="googleResTitle" tabindex="-1" hidden>
+      <h3 id="googleResTitle">Kết quả Google</h3>
+      <div id="googleResults"></div>
+    </section>
   </section>
 
   <!-- Tài khoản (đăng nhập Google qua Supabase, không bắt buộc): cuối trang, ngay trước footer, để nút quét luôn ở trên.

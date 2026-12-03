@@ -6,8 +6,10 @@ import {
   renderAllergyOptions, renderAllergyAlert, renderAllergyBox, ALLERGY_ALERT_ID,
   renderCompare, renderCompareButton, renderHistoryOptions, renderImportSummary, profileNames, renderAuthBox,
   FRONT_TEXT_ID, renderPhotoShell, renderPhotoDone, renderPhotoOthers, renderPhotoNone, renderFrontEdit,
-  PHOTO_CONFIRM_ID, PHOTO_NONE_ID
+  PHOTO_CONFIRM_ID, PHOTO_NONE_ID,
+  renderGoogleOcr, renderGoogleKeywords, renderGoogleResults, renderGoogleError, GOOGLE_QUERY_ID
 } from "./render.js";
+import { pickKeywords, searchGoogle, cleanUserQuery } from "./tra-google.js";
 import {
   ocrServerUrl, prepareImage, sendOcr, frontButtonState, after401View, frontErrorView, afterResultScroll, frontPickBlock,
   photoOutcome, photoMessage, photoFollowMessage, isUnconfirmed, confirmStatusText, confirmAction, OFF_WAIT_TEXT,
@@ -47,6 +49,8 @@ const compareTitle = $("#compareTitle"), compareForm = $("#compareForm"), compar
 const compareResult = $("#compareResult");
 const compareCode = [$("#compareCodeA"), $("#compareCodeB")], compareHist = [$("#compareHistA"), $("#compareHistB")];
 const btnExport = $("#btnExport"), importFile = $("#importFile"), importBox = $("#importBox");
+const screenGoogle = $("#screenGoogle"), btnGoogle = $("#btnGoogle"), btnGoogleBack = $("#btnGoogleBack");
+const googleTitle = $("#googleTitle");
 
 if (import.meta.env.VITE_APP_NAME) {
   $("#appName").textContent = import.meta.env.VITE_APP_NAME;
@@ -480,7 +484,9 @@ const itemEl = (id) => pantryList.querySelector(`li[data-id="${CSS.escape(id)}"]
 const SCREENS = {
   lookup: { el: screenLookup, name: "Tra cứu" },
   pantry: { el: screenPantry, name: "Tủ đồ", title: pantryTitle, onShow: () => { say(pantryMsg); hideImport(); showPantryList(); } },
-  compare: { el: screenCompare, name: "So sánh", title: compareTitle, onShow: () => showCompareScreen() }
+  compare: { el: screenCompare, name: "So sánh", title: compareTitle, onShow: () => showCompareScreen() },
+  // Tra Google (đợt ocr-kwe-gg): giữ kết quả cũ khi quay lại; chỉ cập nhật phần đăng nhập
+  google: { el: screenGoogle, name: "Tra Google", title: googleTitle, onShow: () => updateGoogleView() }
 };
 
 /**
@@ -502,6 +508,8 @@ async function showScreen(key, focusEl) {
 
 btnPantry.addEventListener("click", () => showScreen("pantry"));
 btnBack.addEventListener("click", () => showScreen("lookup", btnPantry));
+btnGoogle.addEventListener("click", () => showScreen("google"));
+btnGoogleBack.addEventListener("click", () => showScreen("lookup", btnGoogle));
 
 // Ủy quyền sự kiện (event delegation): 1 listener trên #result bắt submit của form "Thêm vào tủ đồ",
 // vì form được tạo lại mỗi lần tra (gắn listener vào từng form thì phải gắn lại mỗi lần).
@@ -827,6 +835,7 @@ function setAuth(patch) {
     try { fn(!!authState.session); } catch (e) { console.error(e); }
   }
   updateFrontButton(); // nút "Chụp mặt trước" theo trạng thái đăng nhập
+  updateGoogleView(); // màn "Tra Google" (đợt ocr-kwe-gg) theo trạng thái đăng nhập
 }
 
 async function initAuth() {
@@ -1384,7 +1393,195 @@ frontFile.addEventListener("change", async (ev) => {
 result.addEventListener("click", onFrontClick);
 frontBox.addEventListener("click", onFrontClick);
 
+// ---- Tra Google (đợt ocr-kwe-gg vòng 2): ảnh mặt trước → máy chủ OCR → từ khóa → máy chủ /tra-google ----
+// Phần thuần ở src/tra-google.js (pickKeywords = cách E4 của src/keywords.js), HTML ở render.js. Ở đây chỉ nối: cần đăng
+// nhập như "Chụp mặt trước" (token phiên hiện tại); T1 + danh mục nạp bằng loadFrontSearch (dùng chung, chỉ ở lượt chọn
+// ảnh đầu tiên được gửi). Không đụng luồng "Chụp mặt trước" / quét mã vạch. Đặt SAU handler chọn ảnh của "Chụp mặt
+// trước" và TRƯỚC updateFrontButton() / initAuth() (setAuth gọi updateGoogleView ngay khi initAuth chạy).
+// Lượt: googleTurn (+ AbortController) như frontTurn: chọn ảnh mới / "Tra lại" / đăng xuất hủy lượt cũ, kết quả lượt cũ
+// không được vẽ. Nút "Tra lại" khóa khi đang gọi; ô chọn ảnh không khóa (chọn ảnh mới = hủy lượt cũ).
+const googleLabel = $("#googleLabel"), googleFile = $("#googleFile"), googleLogin = $("#googleLogin");
+const googleLoginText = $("#googleLoginText"), btnGoogleLogin = $("#btnGoogleLogin"), googleMsg = $("#googleMsg");
+const googleOcrBox = $("#googleOcrBox"), googleKwBox = $("#googleKwBox"), googleResBox = $("#googleResBox");
+const googleOcr = $("#googleOcr"), googleKeywords = $("#googleKeywords"), googleResults = $("#googleResults");
+let googleTurn = 0;
+let googleAbort = null;
+let googleBusy = false;
+
+/** Dòng trạng thái của màn Tra Google: chỉ đổi chữ (textContent). */
+function sayGoogle(text = "", warn = false) {
+  googleMsg.textContent = text;
+  googleMsg.classList.toggle("warn", warn);
+}
+
+/** Khóa / mở nút "Tra lại" (đang gọi máy chủ). */
+function setGoogleBusy(on) {
+  googleBusy = on;
+  const btn = googleKeywords.querySelector("[data-g-retry]");
+  if (btn) btn.disabled = on;
+}
+
+/** Hủy lượt đang chạy và xóa 3 khung (đăng xuất / hết phiên / đang đăng xuất). */
+function clearGoogle() {
+  ++googleTurn;
+  googleAbort?.abort();
+  googleAbort = null;
+  setGoogleBusy(false);
+  for (const box of [googleOcrBox, googleKwBox, googleResBox]) box.hidden = true;
+  googleOcr.innerHTML = "";
+  googleKeywords.innerHTML = "";
+  googleResults.innerHTML = "";
+  sayGoogle();
+}
+
+/** Phần đăng nhập của màn theo frontButtonState(authState); chưa sẵn sàng / đang đăng xuất thì dọn và khóa. */
+function updateGoogleView() {
+  const st = frontButtonState(authState);
+  const ready = st === "ready" && !!authClient;
+  googleLabel.hidden = !ready;
+  googleFile.disabled = !ready || authState.busy;
+  googleLogin.hidden = ready;
+  googleLoginText.textContent = st === "hidden"
+    ? "Cần đăng nhập để dùng. Bản app này chưa bật đăng nhập (hoặc chưa tải được phần đăng nhập)."
+    : st === "loading" ? "Đang kiểm đăng nhập…" : "Cần đăng nhập để dùng.";
+  btnGoogleLogin.hidden = st !== "login" || !authClient;
+  if (!ready || authState.busy) clearGoogle();
+}
+btnGoogleLogin.addEventListener("click", goToLogin);
+
+/** Token phiên hiện tại (thư viện tự làm mới); lỗi → "" (searchGoogle / sendOcr báo cần đăng nhập, không gọi mạng). */
+async function googleToken() {
+  try {
+    const { data } = await authClient.auth.getSession();
+    return data?.session?.access_token || "";
+  } catch (e) {
+    console.warn("Tra Google: không lấy được phiên đăng nhập", e?.name || "");
+    return "";
+  }
+}
+
+/** Kiểm trước khi gọi máy chủ: chưa đăng nhập → tới phần đăng nhập; đang đăng xuất → nhắc chờ. Trả true nếu gọi được. */
+function googleCanSend() {
+  if (!authClient || frontButtonState(authState) !== "ready") { updateGoogleView(); goToLogin(); return false; }
+  if (authState.busy) { sayGoogle("Đang đăng xuất, chờ xong rồi thử lại.", true); return false; }
+  return true;
+}
+
+/** Tra Google câu q cho lượt id; vẽ khung (3). Lượt đã cũ (id ≠ googleTurn) thì không vẽ gì. */
+async function runGoogleSearch(id, signal, q) {
+  sayGoogle("Đang tra Google…");
+  const token = await googleToken();
+  if (id !== googleTurn) return;
+  const res = await searchGoogle({ base: ocrPick.url, token, q, signal });
+  if (id !== googleTurn || res.kind === "aborted") return;
+  googleResBox.hidden = false;
+  if (res.ok) {
+    googleResults.innerHTML = renderGoogleResults(res.items, q, { cache: res.cache });
+    sayGoogle(res.items.length ? `Đã tra xong: ${res.items.length} kết quả.` : "Google không có kết quả cho câu này.");
+  } else {
+    googleResults.innerHTML = renderGoogleError(res.text, q);
+    sayGoogle("Chưa tra được Google, xem khung Kết quả Google.", true);
+  }
+  scrollToEl(googleResBox, "nearest");
+}
+
+googleFile.addEventListener("change", async (ev) => {
+  const file = ev.target.files?.[0];
+  ev.target.value = ""; // chọn lại đúng ảnh đó lần sau vẫn có sự kiện change
+  if (!file || !googleCanSend()) return;
+  googleAbort?.abort(); // lượt cũ (đang gửi ảnh / đang tra): hủy
+  const ctrl = new AbortController();
+  googleAbort = ctrl;
+  const id = ++googleTurn;
+  const stale = () => id !== googleTurn;
+  for (const box of [googleOcrBox, googleKwBox, googleResBox]) box.hidden = true;
+  googleOcr.innerHTML = "";
+  googleKeywords.innerHTML = "";
+  googleResults.innerHTML = "";
+  setGoogleBusy(true);
+  try {
+    sayGoogle("Đang chuẩn bị ảnh…");
+    const prep = await prepareImage(file);
+    if (stale()) return;
+    if (!prep.ok) { sayGoogle(prep.message, true); return; }
+    if (prep.reencoded === false
+      && !confirm("Không thu nhỏ được ảnh này trên máy, ảnh sẽ được gửi nguyên bản và có thể kèm thông tin vị trí chụp. Vẫn gửi?")) {
+      sayGoogle("Chưa gửi ảnh. Có thể chụp lại hoặc chọn ảnh JPEG / PNG khác.");
+      return;
+    }
+    const searchReady = loadFrontSearch(); // T1 + danh mục cho pickKeywords (tải song song lúc gửi ảnh)
+    searchReady.catch(() => {});
+    const token = await googleToken();
+    if (stale()) return;
+    sayGoogle("Đang gửi ảnh tới máy chủ đọc chữ…");
+    const r = await sendOcr({
+      base: ocrPick.url, token, blob: prep.blob, signal: ctrl.signal,
+      onSlow: () => { if (!stale()) sayGoogle("Máy chủ đang khởi động, có thể mất khoảng 15 giây…"); }
+    });
+    if (stale()) return;
+    // 401: KHÔNG tự gửi lại ảnh; câu "hết hạn" + nút tới phần đăng nhập.
+    if (!r.ok) {
+      const err = frontErrorView(r);
+      if (err.text) sayGoogle(err.text, true);
+      if (err.showRelogin) { googleLogin.hidden = false; btnGoogleLogin.hidden = false; googleLoginText.textContent = ""; }
+      return;
+    }
+    sayGoogle("Đang rút từ khóa…");
+    let s;
+    try {
+      s = await searchReady;
+    } catch (e) {
+      if (stale()) return;
+      sayGoogle(e?.message || "Không tải được danh mục sản phẩm. Chọn ảnh lại để thử lại.", true);
+      return;
+    }
+    if (stale()) return;
+    const k = pickKeywords(s.t1, s.rIndex, r.items);
+    googleOcr.innerHTML = renderGoogleOcr(k.text);
+    googleOcrBox.hidden = false;
+    googleKeywords.innerHTML = renderGoogleKeywords(k.words, k.query);
+    googleKwBox.hidden = false;
+    setGoogleBusy(true); // nút "Tra lại" vừa vẽ: khóa trong lúc tra
+    if (!k.query) {
+      sayGoogle("Không rút được từ khóa. Gõ câu tra vào ô rồi bấm “Tra lại”.", true);
+      scrollToEl(googleKwBox, "nearest");
+      return;
+    }
+    await runGoogleSearch(id, ctrl.signal, k.query);
+  } catch (e) {
+    console.error(e);
+    if (!stale()) sayGoogle("Có lỗi khi tra Google. Chọn ảnh lại.", true);
+  } finally {
+    if (!stale()) { setGoogleBusy(false); if (googleAbort === ctrl) googleAbort = null; }
+  }
+});
+
+// "Tra lại": form trong khung (2) (vẽ lại mỗi lượt, nên ủy quyền sự kiện submit lên #googleKeywords).
+googleKeywords.addEventListener("submit", async (ev) => {
+  const f = ev.target.closest("form[data-g-form]");
+  if (!f) return;
+  ev.preventDefault();
+  if (googleBusy || !googleCanSend()) return;
+  const input = f.querySelector(`#${GOOGLE_QUERY_ID}`);
+  const q = cleanUserQuery(input?.value);
+  if (!q) { sayGoogle("Câu tra đang trống. Gõ từ khóa vào ô rồi bấm “Tra lại”.", true); input?.focus(); return; }
+  googleAbort?.abort();
+  const ctrl = new AbortController();
+  googleAbort = ctrl;
+  const id = ++googleTurn;
+  setGoogleBusy(true);
+  try {
+    await runGoogleSearch(id, ctrl.signal, q);
+  } catch (e) {
+    console.error(e);
+    if (id === googleTurn) sayGoogle("Có lỗi khi tra Google. Thử lại.", true);
+  } finally {
+    if (id === googleTurn) { setGoogleBusy(false); if (googleAbort === ctrl) googleAbort = null; }
+  }
+});
+
 updateFrontButton();
+updateGoogleView();
 initAuth();
 
 // Khu thử máy chủ OCR: CHỈ khi chạy dev (npm run dev). Bản build bỏ hẳn đoạn này và file dev-ocr.js.
