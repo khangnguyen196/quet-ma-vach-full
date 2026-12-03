@@ -1434,8 +1434,11 @@ function clearGoogle() {
   sayGoogle();
 }
 
-/** Phần đăng nhập của màn theo frontButtonState(authState); chưa sẵn sàng / đang đăng xuất thì dọn và khóa. */
-function updateGoogleView() {
+/**
+ * Chỉ phần hiển thị đăng nhập của màn theo frontButtonState(authState) (không dọn khung). Vòng 4: gọi lại lúc bắt đầu
+ * lượt mới (chọn ảnh / "Tra lại") để nút "Tới phần đăng nhập" hiện sau 401 của lượt trước tự ẩn. Trả true khi sẵn sàng.
+ */
+function setGoogleLoginView() {
   const st = frontButtonState(authState);
   const ready = st === "ready" && !!authClient;
   googleLabel.hidden = !ready;
@@ -1445,6 +1448,12 @@ function updateGoogleView() {
     ? "Cần đăng nhập để dùng. Bản app này chưa bật đăng nhập (hoặc chưa tải được phần đăng nhập)."
     : st === "loading" ? "Đang kiểm đăng nhập…" : "Cần đăng nhập để dùng.";
   btnGoogleLogin.hidden = st !== "login" || !authClient;
+  return ready;
+}
+
+/** Phần đăng nhập của màn theo frontButtonState(authState); chưa sẵn sàng / đang đăng xuất thì dọn và khóa. */
+function updateGoogleView() {
+  const ready = setGoogleLoginView();
   if (!ready || authState.busy) clearGoogle();
 }
 btnGoogleLogin.addEventListener("click", goToLogin);
@@ -1492,6 +1501,7 @@ googleFile.addEventListener("change", async (ev) => {
   const file = ev.target.files?.[0];
   ev.target.value = ""; // chọn lại đúng ảnh đó lần sau vẫn có sự kiện change
   if (!file || !googleCanSend()) return;
+  setGoogleLoginView(); // lượt mới: ẩn nút "Tới phần đăng nhập" còn lại từ 401 của lượt trước (vòng 4)
   googleAbort?.abort(); // lượt cũ (đang gửi ảnh / đang tra): hủy
   const ctrl = new AbortController();
   googleAbort = ctrl;
@@ -1568,6 +1578,7 @@ googleKeywords.addEventListener("submit", async (ev) => {
   const input = f.querySelector(`#${GOOGLE_QUERY_ID}`);
   const q = cleanUserQuery(input?.value);
   if (!q) { sayGoogle("Câu tra đang trống. Gõ từ khóa vào ô rồi bấm “Tra lại”.", true); input?.focus(); return; }
+  setGoogleLoginView(); // lượt mới: ẩn nút "Tới phần đăng nhập" còn lại từ 401 của lượt trước (vòng 4)
   googleAbort?.abort();
   const ctrl = new AbortController();
   googleAbort = ctrl;
