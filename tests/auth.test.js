@@ -100,6 +100,42 @@ describe("secretEnvNames(env) (vite.config.js chặn build)", () => {
       ["VITE_A_KEY", "VITE_Z_KEY"]
     );
   });
+
+  // Đợt ocr-kwe-gg vòng 4: khóa SerpApi chỉ được nằm ở máy chủ. Mọi biến VITE_* có TÊN (hạ chữ thường) chứa "serpapi"
+  // bị chặn, bất kể giá trị (kể cả rỗng); vẫn chỉ trả tên.
+  test("VITE_SERPAPI_KEY → [tên biến], không trả giá trị", () => {
+    const names = auth.secretEnvNames({ VITE_SERPAPI_KEY: "abc" });
+    assert.deepEqual(names, ["VITE_SERPAPI_KEY"]);
+    assert.ok(!JSON.stringify(names).includes("abc"));
+  });
+
+  test("tên không bắt đầu VITE_ chứa serpapi → [] (Vite không nhúng)", () => {
+    assert.deepEqual(auth.secretEnvNames({ vite_serpapi: "x", SERPAPI_KEY: "x" }), []);
+  });
+
+  test("VITE_ + tên chứa SerpApi viết hoa / thường lẫn, giá trị rỗng → vẫn có tên", () => {
+    assert.deepEqual(auth.secretEnvNames({ VITE_MY_SerpApi_X: "" }), ["VITE_MY_SerpApi_X"]);
+  });
+
+  test("lẫn biến serpapi + khóa Supabase bí mật + biến tốt → đủ tên xấu, sắp theo tên, không trùng", () => {
+    assert.deepEqual(
+      auth.secretEnvNames({
+        VITE_SERPAPI_KEY: "sb_secret_GIA",
+        VITE_SUPABASE_URL: URL_OK,
+        VITE_A_KEY: "sb_secret_GIA_2",
+        VITE_B_SERPAPI: "x",
+        VITE_OCR_SERVER_URL: "https://ocr.example.com"
+      }),
+      ["VITE_A_KEY", "VITE_B_SERPAPI", "VITE_SERPAPI_KEY"]
+    );
+  });
+
+  test("authConfig không đổi khi có biến serpapi", () => {
+    assert.deepEqual(
+      auth.authConfig({ VITE_SUPABASE_URL: URL_OK, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x", VITE_SERPAPI_KEY: "abc" }),
+      auth.authConfig({ VITE_SUPABASE_URL: URL_OK, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })
+    );
+  });
 });
 
 /** JWT giả (chữ ký rác): chỉ để kiểm phần payload. */
