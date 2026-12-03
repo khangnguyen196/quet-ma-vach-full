@@ -2,7 +2,8 @@
 // Thuần: không DOM, không gọi mạng, không import thư viện. Module T1 (public/chup-mat-do/t1.mjs), chỉ mục xếp hạng
 // (buildRankIndex của src/front-rank.js) và module regex (public/ocr-thu/regex.mjs) truyền vào làm tham số, như
 // src/front-search.js (file trong public/ không import thẳng được ở bản build).
-// Luật từng cách: test-ocr/chup-mat-do/tra-google-luat.md (chốt trước khi đo). Khung đo: test-ocr/chup-mat-do/tra-google-do.mjs.
+// Luật từng cách: test-ocr/chup-mat-do/tra-google-luat.md (chốt trước khi đo) + tra-google-luat-lech-1.md (thêm E6).
+// Khung đo: test-ocr/chup-mat-do/tra-google-do.mjs.
 //
 // Ví dụ:
 //   buildQuery(["Mì Khoai-Tây", "mi tôm"])        → "mi khoai tay tom"
@@ -16,7 +17,7 @@ export const QUERY_WORDS_MAX = 8;
 export function normalize(s) {
   return String(s ?? "")
     .normalize("NFD")
-    .replace(/[̀-ͯ]/g, "")
+    .replace(/[\u0300-\u036f]/g, "")
     .replace(/đ/g, "d")
     .replace(/Đ/g, "D")
     .toLowerCase()
@@ -205,6 +206,17 @@ export function e4Simple(t1, rIndex, rows, { idfMin = IDF_MIN } = {}) {
   const words = t1.t1QueryFromLines(lines, idf, rIndex.index.aliasDf)
     .filter((w) => idf.has(w) && idf.get(w) >= idfMin && !JUNK.has(w));
   return buildQuery(words);
+}
+
+// ---------------------------------------------------------------------------
+// E6 (LỆCH LUẬT 1, L2): E4, rỗng thì E1
+// ---------------------------------------------------------------------------
+
+/** E6: truy vấn E4; E4 rỗng (không từ nào có trong từ vựng danh mục) thì truy vấn E1 (dòng tên của regex). */
+export function e6(t1, rIndex, rx, rows) {
+  const q = e4Simple(t1, rIndex, rows);
+  if (q) return q;
+  return e1Regex(rx, ocrText(rows));
 }
 
 // ---------------------------------------------------------------------------

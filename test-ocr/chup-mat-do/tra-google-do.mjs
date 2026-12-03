@@ -1,10 +1,11 @@
 // Đợt ocr-kwe-gg: khung đo bộ rút từ khóa cho trang "Tra Google". Không thuộc app.
-// Luật chốt trước: test-ocr/chup-mat-do/tra-google-luat.md (sha256 = RULE_SHA256 bên dưới).
+// Luật chốt trước: test-ocr/chup-mat-do/tra-google-luat.md (sha256 = RULE_SHA256 bên dưới) + LỆCH LUẬT 1
+// test-ocr/chup-mat-do/tra-google-luat-lech-1.md (RULE_LECH_SHA256): L1 bản ẩn, L2 E6, L3 chấm theo ranh giới từ, L4 ghi thêm.
 //
 //   node test-ocr/chup-mat-do/tra-google-do.mjs --kiem            chỉ chạy trên dữ liệu giả (không đọc chữ OCR thật)
 //   node test-ocr/chup-mat-do/tra-google-do.mjs --do [--ghi-de]   60 ca thật (30 ảnh × bộ chữ A / B)
 //
-// --do: trước khi chạy kiểm sha256 file luật = RULE_SHA256 và worktree sạch (git status --porcelain rỗng), lệch → thoát
+// --do: trước khi chạy kiểm sha256 2 file luật (RULE_SHA256, RULE_LECH_SHA256) và worktree sạch (git status --porcelain rỗng), lệch → thoát
 // mã 3; ghi D:\tmp\ocr-kwe-gg\ket-qua\tra-google-do.json (đã có thì dừng, trừ --ghi-de).
 // Không gọi SerpApi, không gọi Open Food Facts, không mạng. E3 (yake) chạy bằng Python trên máy (tra-google-yake.py).
 import fs from "node:fs";
@@ -37,10 +38,13 @@ export const YAKE_PYTHON = fs.existsSync(VENV_IN_ROOT) ? VENV_IN_ROOT : "D:\\que
 /** Mã có nhãn trống trong truth.csv: lấy từ danh mục, phải đúng 2 chuỗi này. */
 export const FIX_CODE = "8938501141040";
 export const FIX_8938501141040 = Object.freeze({ name: "mackerel in tomato sauce", brand: "three lady cooks" });
-/** Thứ tự "đơn giản hơn" khi hòa. */
-export const METHOD_ORDER = ["E4", "E5", "E1", "E2", "E3"];
+/** LỆCH LUẬT 1 (03/12/2026, commit 955e4f2): bổ sung luật gốc, khung đo kiểm cả 2 file. */
+export const RULE_LECH_FILE = path.join(HERE, "tra-google-luat-lech-1.md");
+export const RULE_LECH_SHA256 = "2330798066dd3a82ceddfcdaeb41d7c01d92bb46092d9a497d542bfd44f346b8";
+/** Thứ tự "đơn giản hơn" khi hòa (LỆCH LUẬT 1, L2: thêm E6). */
+export const METHOD_ORDER = ["E4", "E5", "E1", "E6", "E2", "E3"];
 /** Cách được chọn (E3 còn cần bản JS trùng 60/60). */
-const SELECTABLE = new Set(["E1", "E2", "E5", "E3"]);
+const SELECTABLE = new Set(["E1", "E2", "E5", "E6", "E3"]);
 export const QUERY_WORDS_MAX = 8;
 
 // ---------------------------------------------------------------------------
@@ -58,23 +62,39 @@ function hasRun(Q, H) {
   return false;
 }
 
-/** Đạt hãng: từ của hãng liền nhau trong truy vấn, hoặc hãng bỏ dấu cách nằm trong truy vấn bỏ dấu cách. */
+/**
+ * LỆCH LUẬT 1, L3: có đoạn ≥ 1 từ liền nhau Q[i..j] mà viết liền (không dấu cách) BẰNG target không
+ * (khớp bản bỏ dấu cách theo ranh giới từ: "7 up" = "7up", "family" ≠ "fami").
+ */
+export function segmentJoinEquals(Q, target) {
+  if (!target) return false;
+  for (let i = 0; i < Q.length; i++) {
+    let s = "";
+    for (let j = i; j < Q.length; j++) {
+      s += Q[j];
+      if (s === target) return true;
+      if (s.length >= target.length) break;
+    }
+  }
+  return false;
+}
+
+/** Đạt hãng: từ của hãng liền nhau trong truy vấn, hoặc hãng bỏ dấu cách bằng nối liền của một đoạn từ của truy vấn. */
 export function brandOk(query, brand) {
   const H = words(brand);
   const Q = words(query);
   if (!H.length || !Q.length) return false;
-  return hasRun(Q, H) || nos(query).includes(H.join(""));
+  return hasRun(Q, H) || segmentJoinEquals(Q, H.join(""));
 }
 
-/** Đạt món: tên bỏ từ của hãng còn ≥ 2 từ và có 2 từ liền nhau của tên trong truy vấn (hoặc viết liền nằm trong bản bỏ dấu cách). */
+/** Đạt món: tên bỏ từ của hãng còn ≥ 2 từ và có 2 từ liền nhau của tên trong truy vấn (hoặc viết liền bằng nối liền của một đoạn từ). */
 export function dishOk(query, name, brand) {
   const H = new Set(words(brand));
   const N = words(name).filter((w) => !H.has(w));
   const Q = words(query);
   if (N.length < 2 || !Q.length) return false;
-  const q0 = nos(query);
   for (let i = 0; i + 1 < N.length; i++) {
-    if (hasRun(Q, [N[i], N[i + 1]]) || q0.includes(N[i] + N[i + 1])) return true;
+    if (hasRun(Q, [N[i], N[i + 1]]) || segmentJoinEquals(Q, N[i] + N[i + 1])) return true;
   }
   return false;
 }
@@ -138,23 +158,65 @@ export function labelsFor(codes, truthRows, products) {
 // Chọn cách (luật mục 5)
 // ---------------------------------------------------------------------------
 
+/** Khóa bản ẩn của một cách (LỆCH LUẬT 1, L1): E1 / E3 không dùng danh mục nên bản ẩn là chính nó. */
+export function hiddenKey(m) {
+  return m === "E1" || m === "E3" ? m : `${m}-an`;
+}
+
 /**
- * totals = { E4: { all, A, B }, E1: …, … } (khóa khác — E2-ro, *-an — không bao giờ được chọn).
+ * totals = { E4: { all, A, B }, E1: …, "E4-an": …, … } (E2-ro, *-an không bao giờ được chọn).
  * e3JsParity = số ca bản JS của yake ra đúng truy vấn như Python (cần 60).
- * Trả { chon, ungVien, lyDo }.
+ * Luật gốc mục 5 + LỆCH LUẬT 1 L1 (bản ẩn ≥ E4-ẩn), L2 (E6, thứ tự hòa).
+ * Trả { chon, ungVien, lyDo, xet: [{ cach, all, A, B, an, dieuKien: { tong, boA, boB, banAn, chayDuoc }, ungVien }] }.
  */
 export function chooseMethod(totals, { e3JsParity = 0, nCases = 60 } = {}) {
   const e4 = totals.E4;
   if (!e4) throw new Error("Thiếu số của E4");
-  const ok = (m) => SELECTABLE.has(m) && totals[m] && (m !== "E3" || e3JsParity === nCases);
-  const ungVien = METHOD_ORDER.filter((m) => ok(m)).filter((m) => {
+  const e4an = totals["E4-an"];
+  const xet = METHOD_ORDER.filter((m) => m !== "E4" && SELECTABLE.has(m) && totals[m]).map((m) => {
     const t = totals[m];
-    return t.all >= e4.all + 3 && t.A >= e4.A && t.B >= e4.B;
+    const an = totals[hiddenKey(m)];
+    const dieuKien = {
+      tong: t.all >= e4.all + 3,
+      boA: t.A >= e4.A,
+      boB: t.B >= e4.B,
+      banAn: Boolean(an && e4an && an.all >= e4an.all),
+      chayDuoc: m !== "E3" || e3JsParity === nCases,
+    };
+    return { cach: m, all: t.all, A: t.A, B: t.B, an: an ? an.all : null, dieuKien, ungVien: Object.values(dieuKien).every(Boolean) };
   });
-  if (!ungVien.length) return { chon: "E4", ungVien, lyDo: "không cách nào ≥ E4 + 3 mà không thua E4 ở từng bộ" };
+  const ungVien = xet.filter((x) => x.ungVien).map((x) => x.cach); // theo METHOD_ORDER
+  if (!ungVien.length) {
+    return { chon: "E4", ungVien, xet, lyDo: "không cách nào đủ 4 điều kiện (≥ E4 + 3, không thua E4 ở bộ A / B, bản ẩn ≥ E4-ẩn)" };
+  }
   const best = Math.max(...ungVien.map((m) => totals[m].all));
-  const chon = ungVien.find((m) => totals[m].all === best); // ungVien theo METHOD_ORDER → hòa thì đơn giản hơn
-  return { chon, ungVien, lyDo: `${chon} đạt ${best} (E4 ${e4.all}), không thua E4 ở bộ A / B` };
+  const chon = ungVien.find((m) => totals[m].all === best); // hòa thì cách đứng trước trong METHOD_ORDER (đơn giản hơn)
+  const an = totals[hiddenKey(chon)].all;
+  return { chon, ungVien, xet, lyDo: `${chon} đạt ${best} (E4 ${e4.all}), không thua E4 ở bộ A / B, bản ẩn ${an} ≥ E4-ẩn ${e4an.all}` };
+}
+
+/** LỆCH LUẬT 1, L4: chọn E4 mà E4-ẩn < E4 − 10 → "phụ thuộc danh mục" (chỉ báo). */
+export function catalogWarning(chon, totals) {
+  const e4 = totals?.E4;
+  const an = totals?.["E4-an"];
+  return chon === "E4" && e4 && an && an.all < e4.all - 10 ? "phụ thuộc danh mục" : null;
+}
+
+/** Thời gian (ms) → { n, tb, max } (làm tròn 3 chữ số thập phân). */
+export function msStats(arr) {
+  const a = Array.isArray(arr) ? arr : [];
+  if (!a.length) return { n: 0, tb: 0, max: 0 };
+  const r = (x) => Math.round(x * 1000) / 1000;
+  return { n: a.length, tb: r(a.reduce((s, x) => s + x, 0) / a.length), max: r(Math.max(...a)) };
+}
+
+/** Kiểm sha256 2 file luật; đúng → null, lệch → câu lỗi nêu file. ruleSha / lechSha chỉ để test. */
+export function ruleProblem({ ruleSha = RULE_SHA256, lechSha = RULE_LECH_SHA256 } = {}) {
+  if (sha256Of(RULE_FILE) !== ruleSha) return "Luật gốc tra-google-luat.md đã bị sửa (sha256 lệch RULE_SHA256)";
+  if (!fs.existsSync(RULE_LECH_FILE) || sha256Of(RULE_LECH_FILE) !== lechSha) {
+    return "File lệch luật tra-google-luat-lech-1.md thiếu hoặc đã bị sửa (sha256 lệch RULE_LECH_SHA256)";
+  }
+  return null;
 }
 
 // ---------------------------------------------------------------------------
@@ -176,14 +238,21 @@ export function buildContext(products, brandsPre, brandsNow) {
   };
 }
 
-/** Dòng chữ (rowLineInfo) → truy vấn từng cách JS. ctx từ buildContext. */
-export function runJsMethods(ctx, rows) {
+/**
+ * Dòng chữ (rowLineInfo) → truy vấn từng cách JS. ctx từ buildContext. timing (object, tùy chọn): ghi e2Ms = thời
+ * gian chạy E2 (performance.now(), LỆCH LUẬT 1 L4).
+ */
+export function runJsMethods(ctx, rows, timing = null) {
   const text = kw.ocrText(rows);
+  const t0 = performance.now();
+  const e2 = kw.e2Dict(ctx.dict, text);
+  if (timing) timing.e2Ms = performance.now() - t0;
   const out = {
     E1: kw.e1Regex(rx, text),
-    E2: kw.e2Dict(ctx.dict, text),
+    E2: e2,
     E4: kw.e4Simple(t1, ctx.rIndex, rows),
     E5: kw.e5Clean(ctx.rIndex, rows),
+    E6: kw.e6(t1, ctx.rIndex, rx, rows),
   };
   if (ctx.dictRo) out["E2-ro"] = kw.e2Dict(ctx.dictRo, text);
   return out;
@@ -269,8 +338,15 @@ export function kiem() {
   check(one("3", "A").truyVan["E2-an"] === "nuoc tuong dam dac", `E2-ẩn ca 3 (danh mục bỏ sp thử, brands.txt trước không có CHIN-SU): ${one("3", "A").truyVan["E2-an"]}`);
   check(one("3", "A").truyVan["E2-ro"].startsWith("chin su"), `E2-rò ca 3: ${one("3", "A").truyVan["E2-ro"]}`);
   check(one("1", "A").truyVan["E4-an"] === "", `E4-ẩn ca 1 (từ của sp bị ẩn không còn trong từ vựng): ${one("1", "A").truyVan["E4-an"]}`);
+  // LỆCH LUẬT 1, L2: E6 = E4, rỗng thì E1; E6-ẩn = E4-ẩn, rỗng thì E1
+  for (const c of cases) {
+    check(c.truyVan.E6 === (c.truyVan.E4 || c.truyVan.E1), `E6 ca ${c.code}/${c.set}: ${c.truyVan.E6}`);
+    check(c.truyVan["E6-an"] === (c.truyVan["E4-an"] || c.truyVan.E1), `E6-ẩn ca ${c.code}/${c.set}: ${c.truyVan["E6-an"]}`);
+  }
+  check(one("1", "A").truyVan["E6-an"] === one("1", "A").truyVan.E1 && one("1", "A").truyVan.E1 !== "",
+    `E6-ẩn ca 1 phải lấy E1: ${one("1", "A").truyVan["E6-an"]}`);
   for (const c of cases) for (const [m, v] of Object.entries(c.truyVan)) check(v.split(" ").filter(Boolean).length <= 8, `${m} > 8 từ`);
-  const methods = ["E1", "E2", "E2-ro", "E4", "E5", ...(y.loi ? [] : ["E3"]), "E2-an", "E4-an", "E5-an"];
+  const methods = ["E1", "E2", "E2-ro", "E4", "E5", "E6", ...(y.loi ? [] : ["E3"]), "E2-an", "E4-an", "E5-an", "E6-an"];
   const totals = Object.fromEntries(methods.map((m) => [m, totalsOf(cases, m)]));
   check(totals.E4.all === 8, `E4 tổng giả ${totals.E4.all}/8`);
   const pick = chooseMethod(totals);
@@ -305,7 +381,8 @@ export function linesOfText(s) {
 }
 
 export async function doMeasure({ overwrite = false } = {}) {
-  if (sha256Of(RULE_FILE) !== RULE_SHA256) { console.error("Luật đã bị sửa (sha256 lệch RULE_SHA256)"); return 3; }
+  const problem = ruleProblem();
+  if (problem) { console.error(problem); return 3; }
   if (!gitClean()) { console.error("Worktree chưa sạch (git status --porcelain không rỗng)"); return 3; }
   const out = path.join(OUT_DIR, OUT_NAME);
   if (fs.existsSync(out) && !overwrite) { console.error(`Đã có ${out} (dùng --ghi-de để ghi đè)`); return 1; }
@@ -323,30 +400,43 @@ export async function doMeasure({ overwrite = false } = {}) {
   const hidden = buildContext(hiddenProducts, brandsPre, null);
 
   const cases = [];
+  const ocrSha256 = {};
   for (const set of ["A", "B"]) {
     for (const code of codes) {
-      const j = JSON.parse(fs.readFileSync(path.join(SETS[set].dir, `${code}__front.json`), "utf8"));
+      const buf = fs.readFileSync(path.join(SETS[set].dir, `${code}__front.json`));
+      ocrSha256[`${set}/${code}`] = crypto.createHash("sha256").update(buf).digest("hex");
+      const j = JSON.parse(buf.toString("utf8"));
       const rows = rowsOf(toPolyItems(j.items, set === "A" ? "box" : "auto"));
-      const q = runJsMethods(ctx, rows);
+      const timing = {};
+      const q = runJsMethods(ctx, rows, timing);
       for (const [m, v] of Object.entries(runJsMethods(hidden, rows))) if (m !== "E2-ro") q[`${m}-an`] = v;
-      cases.push({ code, set, nguonNhan: labels[code].nguon, text: kw.ocrText(rows), truyVan: q });
+      cases.push({ code, set, nguonNhan: labels[code].nguon, text: kw.ocrText(rows), truyVan: q, e2Ms: Math.round(timing.e2Ms * 1000) / 1000 });
     }
   }
   const y = runYake({ cases: cases.map((c, k) => ({ id: String(k), text: c.text })) });
   cases.forEach((c, k) => { c.truyVan.E3 = y.loi ? "" : (y.cases[k]?.truy_van ?? ""); if (!y.loi && y.cases[k]?.loi) c.e3Loi = y.cases[k].loi; });
   for (const c of cases) c.cham = Object.fromEntries(Object.entries(c.truyVan).map(([m, v]) => [m, judgeCase(v, labels[c.code])]));
-  const methods = ["E4", "E5", "E1", "E2", "E3", "E2-ro", "E2-an", "E4-an", "E5-an"];
+  const methods = ["E4", "E5", "E1", "E6", "E2", "E3", "E2-ro", "E2-an", "E4-an", "E5-an", "E6-an"];
   const totals = Object.fromEntries(methods.map((m) => [m, totalsOf(cases, m)]));
   // Chưa có bản JS của yake → e3JsParity = 0 (E3 không được chọn).
   const pick = chooseMethod(totals, { e3JsParity: 0, nCases: cases.length });
+  const canhBao = catalogWarning(pick.chon, totals);
+  const e2Ms = msStats(cases.map((c) => c.e2Ms));
   console.log(`Danh mục ${products.length} sp, bản ẩn ${hiddenProducts.length} sp; ${cases.length} ca; yake: ${y.loi || y.yake}`);
   for (const m of methods) console.log(`  ${m.padEnd(6)} ${totals[m].all}/${cases.length} (A ${totals[m].A}, B ${totals[m].B})`);
+  for (const x of pick.xet) console.log(`  xét ${x.cach}: ${JSON.stringify(x.dieuKien)} bản ẩn ${x.an}`);
   console.log(`Chọn: ${pick.chon} — ${pick.lyDo}`);
+  if (canhBao) console.log(`CẢNH BÁO: ${canhBao}`);
+  console.log(`Thời gian E2: trung bình ${e2Ms.tb} ms, lớn nhất ${e2Ms.max} ms (${e2Ms.n} ca)`);
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const res = {
-    at: new Date().toISOString(), luat: { file: "test-ocr/chup-mat-do/tra-google-luat.md", sha256: RULE_SHA256 },
+    at: new Date().toISOString(),
+    luat: {
+      file: "test-ocr/chup-mat-do/tra-google-luat.md", sha256: RULE_SHA256,
+      lech1: { file: "test-ocr/chup-mat-do/tra-google-luat-lech-1.md", sha256: RULE_LECH_SHA256 },
+    },
     danhMuc: products.length, banAn: hiddenProducts.length, yake: y.loi ? { loi: y.loi } : { version: y.yake },
-    nhan: labels, totals, chon: pick,
+    nhan: labels, totals, chon: pick, canhBao, e2Ms, ocrSha256,
     cases: cases.map(({ text, ...c }) => ({ ...c, soDong: linesOfText(text).length })),
   };
   fs.writeFileSync(out, JSON.stringify(res, null, 1), "utf8");
