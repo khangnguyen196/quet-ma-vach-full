@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import socket
+import time
 import urllib.error
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
@@ -192,7 +193,8 @@ def test_parse_loc_link_va_anh_xau():
 
 def test_anh_nho_chi_may_serpapi_gstatic_hoac_data_8kb():
     assert tra_google.MAX_THUMB_DATA == 8 * 1024
-    ok = ["https://serpapi.com/searches/a/images/1.jpeg", "https://SERPAPI.com/x.png",
+    # vòng 3 (ảnh nhỏ hướng (b)): máy serpapi.com chỉ nhận đường /searches/…; "https://SERPAPI.com/x.png" chuyển sang bad
+    ok = ["https://serpapi.com/searches/a/images/1.jpeg", "https://SERPAPI.com/searches/a/images/2.png",
           "https://encrypted-tbn0.gstatic.com/images?q=tbn:abc", "https://t1.gstatic.com/a.jpg",
           "data:image/png;base64," + "A" * (8 * 1024 - len("data:image/png;base64,"))]
     for v in ok:
@@ -201,7 +203,7 @@ def test_anh_nho_chi_may_serpapi_gstatic_hoac_data_8kb():
            "https://gstatic.com/a.jpg", "https://gstatic.com.evil.example/a.jpg", "https://evilgstatic.com/a.jpg",
            "https://x.example.com/serpapi.com/a.jpg", "https://x.example.com/?u=.gstatic.com",
            "https://user@evil.example/.gstatic.com", "http://encrypted-tbn0.gstatic.com/a.jpg",
-           "https://www.serpapi.com/a.jpg", "data:image/png;base64," + "A" * (8 * 1024 - len("data:image/png;base64,") + 1),
+           "https://www.serpapi.com/a.jpg", "https://SERPAPI.com/x.png", "data:image/png;base64," + "A" * (8 * 1024 - len("data:image/png;base64,") + 1),
            "data:image/svg+xml;base64,PHN2Zz4=", "javascript:alert(1)", "", None, 5]
     for v in bad:
         assert tra_google.clean_thumb(v) == "", v
@@ -221,8 +223,9 @@ def test_parse_json_la_thieu_organic():
 def test_parse_google_khong_co_ket_qua_ra_danh_sach_rong():
     # Đổi theo quyết định điều phối vòng 2 (trước: SerpApiError): theo https://serpapi.com/api-status-and-error-codes,
     # Google không có kết quả -> search_metadata.status "Success" + error "Google hasn't returned any results…".
-    for data in [json.loads(NO_RESULTS_BODY), {"search_metadata": {"status": "Success"}},
-                 {"error": "Google hasn't returned any results"}]:
+    # Vòng 3: bỏ ca {"search_metadata": {"status": "Success"}} trống trơn khỏi nhóm này (vẫn ra [] nhưng KHÔNG lưu bộ nhớ
+    # đệm: test_parse_chi_luu_khi_chac_khong_co_ket_qua + test_success_thieu_organic_khong_luu_cache_goi_lai).
+    for data in [json.loads(NO_RESULTS_BODY), {"error": "Google hasn't returned any results"}]:
         assert tra_google.parse_results(data) == []
 
 
@@ -802,3 +805,181 @@ def test_cache_days_doi_thoi_gian_het_han():
     clock.t += 86400 + 1
     post(app, {"q": "mì"})
     assert len(fake.calls) == 2
+
+
+# ---------------- vòng 3: nhiều yêu cầu cùng lúc không vượt trần ----------------
+
+class SlowSerp(FakeSerp):
+    """Như FakeSerp nhưng đọc account.json chậm (chạy trong threadpool): yêu cầu thứ 2 kịp tới trong lúc yêu cầu 1 chờ."""
+
+    def __init__(self, *a, delay=0.3, **kw):
+        super().__init__(*a, **kw)
+        self.delay = delay
+
+    def __call__(self, url, timeout):
+        if is_account(url):
+            time.sleep(self.delay)
+        return super().__call__(url, timeout)
+
+
+async def _apost_cung_luc(app, reqs):
+    return await asyncio.gather(*[_apost(app, payload, ip=ip) for payload, ip in reqs])
+
+
+def post_cung_luc(app, reqs):
+    """Gửi các yêu cầu SONG SONG trên cùng một app (cùng vòng lặp sự kiện), trả theo thứ tự gửi."""
+    return asyncio.run(_apost_cung_luc(app, reqs))
+
+
+def test_song_song_tran_ngay_1_chi_1_luot():
+    fake = SlowSerp()
+    app = make_tg_app(fake, Clock(1000.0), tra_google_per_day=1)
+    rs = post_cung_luc(app, [({"q": "song song a"}, "198.51.100.70"), ({"q": "song song b"}, "198.51.100.71")])
+    assert sorted(r.status_code for r in rs) == [200, 429]
+    bad = next(r for r in rs if r.status_code == 429)
+    assert bad.json()["ma"] == "day_cap" and bad.headers["retry-after"] == str(86400 - 1000)
+    assert len(fake.calls) == 1
+
+
+def test_song_song_tran_nguoi_1_chi_1_luot():
+    fake = SlowSerp()
+    app = make_tg_app(fake, Clock(), tra_google_user_per_hour=1)
+    ip = "198.51.100.72"  # AUTH_MODE=off: cùng IP = cùng người
+    rs = post_cung_luc(app, [({"q": "nguoi a"}, ip), ({"q": "nguoi b"}, ip)])
+    assert sorted(r.status_code for r in rs) == [200, 429]
+    bad = next(r for r in rs if r.status_code == 429)
+    assert bad.json()["ma"] == "user_cap" and int(bad.headers["retry-after"]) > 0
+    assert len(fake.calls) == 1
+
+
+def test_song_song_tran_thang_con_1_luot():
+    fake = SlowSerp(account=(200, account_body(199)))  # TRA_GOOGLE_MONTH_CAP mặc định 200: còn đúng 1 lượt
+    app = make_tg_app(fake, Clock())
+    rs = post_cung_luc(app, [({"q": "thang a"}, "198.51.100.73"), ({"q": "thang b"}, "198.51.100.74")])
+    assert sorted(r.status_code for r in rs) == [200, 429]
+    bad = next(r for r in rs if r.status_code == 429)
+    assert bad.json() == {"loi": tra_google.MSG_MONTH_CAP, "ma": "month_cap"} and "retry-after" not in bad.headers
+    assert len(fake.calls) == 1
+
+
+def test_song_song_chi_doc_account_1_lan():
+    fake = SlowSerp()
+    app = make_tg_app(fake, Clock())
+    rs = post_cung_luc(app, [({"q": "acc a"}, "198.51.100.75"), ({"q": "acc b"}, "198.51.100.76")])
+    assert [r.status_code for r in rs] == [200, 200]
+    assert len(fake.account_calls) == 1 and len(fake.calls) == 2
+
+
+def test_month_guard_luot_ghi_trong_luc_doc_van_con():
+    g = tra_google.MonthGuard(11, clock=Clock())
+    g.record()                      # lượt trước lúc đọc: account.json đã tính
+    snap = g.extra_snapshot()
+    g.record()                      # lượt ghi TRONG lúc đang đọc account.json
+    g.set_usage(10, since=snap)
+    assert not g.allowed()          # 10 + 1 (lượt trong lúc đọc) ≥ 11
+    g2 = tra_google.MonthGuard(11, clock=Clock())
+    g2.record()
+    g2.set_usage(10, since=g2.extra_snapshot())  # không có lượt nào trong lúc đọc
+    assert g2.allowed()
+    g2.set_usage(10)                # không truyền since: như cũ (bỏ hết phần cộng thêm)
+    assert g2.allowed()
+
+
+# ---------------- vòng 3: "không có kết quả" chỉ lưu khi chắc chắn ----------------
+
+SUCCESS_TRONG = json.dumps({"search_metadata": {"status": "Success"}}).encode()
+SUCCESS_ERROR = json.dumps({"search_metadata": {"status": "Success"}, "error": NO_RESULTS_ERROR}).encode()
+SUCCESS_FULLY_EMPTY = json.dumps({"search_metadata": {"status": "Success"},
+                                  "search_information": {"organic_results_state": "Fully empty"}}).encode()
+
+
+def test_parse_chi_luu_khi_chac_khong_co_ket_qua():
+    for body in [NO_RESULTS_BODY, SUCCESS_ERROR, SUCCESS_FULLY_EMPTY]:
+        p = tra_google.parse_detail(json.loads(body))
+        assert p.results == [] and p.cacheable is True, body
+    for data in [json.loads(SUCCESS_TRONG),
+                 {"search_metadata": {"status": "Success"},
+                  "search_information": {"organic_results_state": "Results for exact spelling"}},
+                 {"error": "Google hasn't returned any results"}]:
+        p = tra_google.parse_detail(data)
+        assert p.results == [] and p.cacheable is False, data
+    p = tra_google.parse_detail(json.loads(serp_body()))
+    assert len(p.results) == 3 and p.cacheable is True
+
+
+def test_success_thieu_organic_khong_luu_cache_goi_lai(caplog):
+    caplog.set_level(logging.INFO)
+    fake = FakeSerp((200, SUCCESS_TRONG))
+    app = make_tg_app(fake, Clock())
+    a = post(app, {"q": Q_RIENG})
+    assert a.status_code == 200 and a.json() == {"ket_qua": [], "cache": False}
+    b = post(app, {"q": Q_RIENG})
+    assert b.status_code == 200 and b.json() == {"ket_qua": [], "cache": False}
+    assert len(fake.calls) == 2  # lần 2 cùng q GỌI LẠI
+    assert "tra-google: không có organic (không lưu)" in caplog.text
+    assert Q_RIENG not in caplog.text
+
+
+@pytest.mark.parametrize("body", [SUCCESS_ERROR, SUCCESS_FULLY_EMPTY])
+def test_khong_co_ket_qua_chac_chan_luu_cache(body):
+    fake = FakeSerp((200, body))
+    app = make_tg_app(fake, Clock())
+    assert post(app, {"q": "zz qq"}).json() == {"ket_qua": [], "cache": False}
+    assert post(app, {"q": "zz qq"}).json() == {"ket_qua": [], "cache": True}
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("reply,status,ma", [
+    ((200, json.dumps({"search_metadata": {"status": "Error"}, "error": NO_RESULTS_ERROR}).encode()), 502, "upstream"),
+    ((401, b""), 502, "upstream"), ((429, b""), 503, "upstream_quota"),
+])
+def test_status_error_401_429_van_loi(reply, status, ma):
+    fake = FakeSerp(reply)
+    r = post(make_tg_app(fake, Clock()), {"q": "mì"})
+    assert r.status_code == status and r.json()["ma"] == ma
+
+
+# ---------------- vòng 3: ảnh nhỏ hướng (b), "\" trong URL, hết giờ account ----------------
+
+def test_anh_nho_serpapi_chi_duong_searches():
+    ok = ["https://serpapi.com/searches/x/images/y.jpeg", "https://serpapi.com/searches/abc123/images/0.jpeg"]
+    for v in ok:
+        assert tra_google.clean_thumb(v) == v, v
+    bad = ["https://serpapi.com/search.json", "https://serpapi.com/search.json?api_key=x", "https://serpapi.com/",
+           "https://serpapi.com", "https://www.serpapi.com/searches/x/images/y.jpeg",
+           "http://serpapi.com/searches/x/images/y.jpeg", "https://serpapi.com.evil/searches/x/images/y.jpeg",
+           "https://serpapi.com.evil.example/searches/x/images/y.jpeg", "https://serpapi.com/searchesx/y.jpeg",
+           "https://serpapi.com/searches", "https://serpapi.com/searches/../search.json",
+           "https://serpapi.com/searches/%2e%2e/search.json", "https://serpapi.com/searches/x/./y.jpeg",
+           "https://serpapi.com/x/searches/y.jpeg"]
+    for v in bad:
+        assert tra_google.clean_thumb(v) == "", v
+
+
+def test_dem_anh_nho_bi_bo_moi_luot_goi_that(caplog):
+    caplog.set_level(logging.INFO)
+    rows = [organic(0), organic(1, thumbnail="https://img.example.com/a.jpg"), organic(2, thumbnail=None),
+            organic(3, thumbnail="https://serpapi.com/search.json")]
+    app = make_tg_app(FakeSerp((200, serp_body(rows))), Clock())
+    r = post(app, {"q": "anh nho"})
+    assert [x["anh_nho"] for x in r.json()["ket_qua"]] == [thumb(0), "", "", ""]
+    assert caplog.text.count("tra-google: bỏ 2/3 ảnh nhỏ") == 1
+    post(app, {"q": "anh nho"})  # trúng bộ nhớ đệm: không đếm lại
+    assert caplog.text.count("ảnh nhỏ") == 1
+    assert "img.example.com" not in caplog.text and "search.json" not in caplog.text
+
+
+def test_http_url_tu_choi_dau_gach_nguoc():
+    v = "https://evil.example\\.gstatic.com/a"
+    assert tra_google._http_url(v, ("https",)) == ""
+    assert tra_google.clean_thumb(v) == "" and tra_google.clean_link(v) == ""
+
+
+def test_doc_account_het_gio_5_giay():
+    assert tra_google.ACCOUNT_TIMEOUT_S == 5 and tra_google.SERPAPI_TIMEOUT_S == 15
+    fake = FakeSerp(account=(200, account_body(3)))
+    assert tra_google.read_account_usage(KEY, fetch=fake) == 3
+    assert fake.account_calls[0][1] == 5
+    fake2 = FakeSerp()
+    assert post(make_tg_app(fake2, Clock()), {"q": "mì"}).status_code == 200
+    assert fake2.account_calls[0][1] == 5 and fake2.calls[0][1] == 15
