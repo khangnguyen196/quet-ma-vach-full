@@ -30,9 +30,13 @@ KEY = "SERPAPI-KHOA-GIA-bi-mat-9f8e7d"
 Q_RIENG = "banh quy bo rieng tu xyz"  # q không được ghi vào log
 
 
+def thumb(i):
+    return f"https://serpapi.com/searches/abc123/images/{i}.jpeg"
+
+
 def organic(i, **kw):
     r = {"position": i + 1, "title": f"Tiêu đề {i}", "link": f"https://vi.example.com/sp/{i}", "snippet": f"Mô tả {i}",
-         "source": f"Nguồn {i}", "thumbnail": f"https://img.example.com/{i}.jpg"}
+         "source": f"Nguồn {i}", "thumbnail": thumb(i)}
     r.update(kw)
     return r
 
@@ -43,18 +47,44 @@ def serp_body(results=None, **extra) -> bytes:
     return json.dumps(data).encode()
 
 
-class FakeSerp:
-    """SerpApi giả: reply = (status, bytes) hoặc lỗi để ném; ghi lại (url, timeout) mỗi lần gọi."""
+def account_body(usage=0, **extra) -> bytes:
+    """account.json giả (tên trường theo https://serpapi.com/account-api)."""
+    data = {"account_email": "gia@example.com", "plan_searches_left": 250 - usage, "this_month_usage": usage,
+            "total_searches_left": 250 - usage}
+    data.update(extra)
+    return json.dumps(data).encode()
 
-    def __init__(self, reply=None):
+
+# Câu SerpApi trả khi Google không có kết quả (https://serpapi.com/api-status-and-error-codes)
+NO_RESULTS_ERROR = "Google hasn't returned any results for this query."
+NO_RESULTS_BODY = json.dumps({"search_metadata": {"status": "Success"}, "error": NO_RESULTS_ERROR,
+                              "search_information": {"organic_results_state": "Fully empty"}}).encode()
+
+
+def is_account(url) -> bool:
+    return urlsplit(url).path == "/account.json"
+
+
+class FakeSerp:
+    """SerpApi giả: reply = (status, bytes) hoặc lỗi để ném cho search.json; account = như vậy cho account.json.
+    Ghi (url, timeout) lượt tìm vào calls, lượt đọc tài khoản vào account_calls."""
+
+    def __init__(self, reply=None, account=None):
         self.reply = (200, serp_body()) if reply is None else reply
+        self.account = (200, account_body(0)) if account is None else account
         self.calls = []
+        self.account_calls = []
 
     def __call__(self, url, timeout):
-        self.calls.append((url, timeout))
-        if isinstance(self.reply, BaseException):
-            raise self.reply
-        return self.reply
+        if is_account(url):
+            self.account_calls.append((url, timeout))
+            out = self.account
+        else:
+            self.calls.append((url, timeout))
+            out = self.reply
+        if isinstance(out, BaseException):
+            raise out
+        return out
 
 
 class Clock:
@@ -67,6 +97,8 @@ class Clock:
 
 def make_tg_app(fetch=None, clock=None, **kw):
     kw.setdefault("serpapi_key", KEY)
+    # trần ngày mặc định 6 (vòng 2) nhỏ hơn số lượt các test trần giờ cần: test trần ngày đặt riêng
+    kw.setdefault("tra_google_per_day", 10_000)
     return app_module.create_app(make_settings(**kw), engine=FakeEngine(), tra_google_fetch=fetch or FakeSerp(),
                                  tra_google_clock=clock)
 
@@ -123,13 +155,13 @@ def test_parse_dinh_dang_va_cat_10():
     out = tra_google.parse_results(json.loads(serp_body([organic(i) for i in range(15)])))
     assert len(out) == 10
     assert out[0] == {"tieu_de": "Tiêu đề 0", "link": "https://vi.example.com/sp/0", "mo_ta": "Mô tả 0",
-                      "anh_nho": "https://img.example.com/0.jpg", "nguon": "Nguồn 0"}
+                      "anh_nho": thumb(0), "nguon": "Nguồn 0"}
     assert all(set(r) == {"tieu_de", "link", "mo_ta", "anh_nho", "nguon"} for r in out)
 
 
 def test_parse_loc_link_va_anh_xau():
     small = "data:image/png;base64," + "A" * 100
-    big = "data:image/jpeg;base64," + "A" * (50 * 1024)
+    big = "data:image/jpeg;base64," + "A" * (8 * 1024)  # cả chuỗi > 8 KB (vòng 2: trần 8 KB)
     rows = [
         organic(0, link="javascript:alert(1)"),
         organic(1, link="ftp://x.example.com/a"),
@@ -158,10 +190,40 @@ def test_parse_loc_link_va_anh_xau():
     assert out[7]["tieu_de"] == "" and out[7]["mo_ta"] == ""
 
 
+def test_anh_nho_chi_may_serpapi_gstatic_hoac_data_8kb():
+    assert tra_google.MAX_THUMB_DATA == 8 * 1024
+    ok = ["https://serpapi.com/searches/a/images/1.jpeg", "https://SERPAPI.com/x.png",
+          "https://encrypted-tbn0.gstatic.com/images?q=tbn:abc", "https://t1.gstatic.com/a.jpg",
+          "data:image/png;base64," + "A" * (8 * 1024 - len("data:image/png;base64,"))]
+    for v in ok:
+        assert tra_google.clean_thumb(v) == v, v
+    bad = ["https://img.example.com/a.jpg", "https://serpapi.com.evil.example/a.jpg", "https://evilserpapi.com/a.jpg",
+           "https://gstatic.com/a.jpg", "https://gstatic.com.evil.example/a.jpg", "https://evilgstatic.com/a.jpg",
+           "https://x.example.com/serpapi.com/a.jpg", "https://x.example.com/?u=.gstatic.com",
+           "https://user@evil.example/.gstatic.com", "http://encrypted-tbn0.gstatic.com/a.jpg",
+           "https://www.serpapi.com/a.jpg", "data:image/png;base64," + "A" * (8 * 1024 - len("data:image/png;base64,") + 1),
+           "data:image/svg+xml;base64,PHN2Zz4=", "javascript:alert(1)", "", None, 5]
+    for v in bad:
+        assert tra_google.clean_thumb(v) == "", v
+
+
 def test_parse_json_la_thieu_organic():
-    for data in [{}, {"organic_results": "x"}, [], "x", None, {"error": "Google hasn't returned any results"}]:
+    # JSON lạ vẫn là lỗi (502 ở /tra-google)
+    for data in [{}, {"organic_results": "x"}, [], "x", None, {"search_metadata": {}},
+                 {"search_metadata": {"status": "Processing"}},
+                 {"search_metadata": {"status": "Error"}, "error": "Invalid API key."},
+                 {"search_metadata": {"status": "Error"}, "error": NO_RESULTS_ERROR},
+                 {"search_metadata": {"status": "Success"}, "organic_results": {"a": 1}}]:
         with pytest.raises(tra_google.SerpApiError):
             tra_google.parse_results(data)
+
+
+def test_parse_google_khong_co_ket_qua_ra_danh_sach_rong():
+    # Đổi theo quyết định điều phối vòng 2 (trước: SerpApiError): theo https://serpapi.com/api-status-and-error-codes,
+    # Google không có kết quả -> search_metadata.status "Success" + error "Google hasn't returned any results…".
+    for data in [json.loads(NO_RESULTS_BODY), {"search_metadata": {"status": "Success"}},
+                 {"error": "Google hasn't returned any results"}]:
+        assert tra_google.parse_results(data) == []
 
 
 def test_search_goi_dung_tham_so_va_het_gio_15():
@@ -238,6 +300,49 @@ def test_default_fetch_doi_loi_urllib_khong_mang():
     with pytest.raises(tra_google.SerpApiError) as ei:
         tra_google.search("q", KEY, fetch=lambda u, t: (status, body))
     assert ei.value.kind == "bad_json"
+
+
+def test_default_fetch_khong_di_theo_chuyen_huong():
+    """Máy chủ HTTP trên 127.0.0.1 trả 302 sang đường khác: default_fetch (opener mặc định) trả (302, b"") và KHÔNG gọi
+    địa chỉ đích; search coi 3xx là lỗi upstream (502)."""
+    import http.server
+    import threading
+
+    hits = []
+
+    class H(http.server.BaseHTTPRequestHandler):
+        def do_GET(self):  # noqa: N802
+            hits.append(self.path)
+            if self.path.startswith("/dich"):
+                body = serp_body()
+                self.send_response(200)
+                self.send_header("Content-Type", "application/json")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+                return
+            self.send_response(302)
+            self.send_header("Location", "/dich")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *a):
+            pass
+
+    srv = http.server.HTTPServer(("127.0.0.1", 0), H)
+    t = threading.Thread(target=srv.serve_forever, daemon=True)
+    t.start()
+    try:
+        url = f"http://127.0.0.1:{srv.server_address[1]}/search.json"
+        status, body = tra_google.default_fetch(url, 5)
+        assert status == 302 and body == b""
+        assert hits == ["/search.json"]
+    finally:
+        srv.shutdown()
+        srv.server_close()
+    with pytest.raises(tra_google.SerpApiError) as ei:
+        tra_google.search("q", KEY, fetch=lambda u, t: (302, b""))
+    assert ei.value.kind == "upstream"
 
 
 def test_tra_google_khong_import_httpx():
@@ -355,7 +460,8 @@ def test_thieu_khoa_503_khong_goi_serpapi():
 @pytest.mark.parametrize("reply,status", [
     ((401, b""), 502), ((403, b""), 502), ((429, b""), 503), ((500, b""), 502), ((503, b""), 502),
     (TimeoutError("het gio"), 503), (OSError("mat mang"), 502), ((200, b"<html>"), 502),
-    ((200, b'{"search_metadata": {"status": "Success"}}'), 502), ((200, b'{"organic_results": {"a": 1}}'), 502),
+    ((200, b'{"search_metadata": {"status": "Processing"}}'), 502), ((200, b'{"organic_results": {"a": 1}}'), 502),
+    ((302, b""), 502),
 ])
 def test_loi_serpapi_ra_loi_may_chu_khong_sap(reply, status):
     fake = FakeSerp(reply)
@@ -372,11 +478,13 @@ def test_loi_serpapi_ra_loi_may_chu_khong_sap(reply, status):
 
 def test_loi_la_trong_ham_goi_van_co_cors_500():
     def boom(url, timeout):
+        if is_account(url):
+            return 200, account_body(0)
         raise ValueError("loi la " + KEY)
 
     app = make_tg_app(boom)
     r = post(app, {"q": "mì"})
-    assert r.status_code in (500, 502) and set(r.json()) == {"loi"}
+    assert r.status_code == 500 and set(r.json()) == {"loi"}
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert KEY not in r.text
     assert get(app, "/health").status_code == 200
@@ -394,6 +502,147 @@ def test_q_sai_400_khong_goi_serpapi(payload, raw):
     assert r.status_code == 400 and set(r.json()) == {"loi"} and r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert fake.calls == []
+
+
+def test_than_json_long_qua_sau_400():
+    raw = b"[" * 4000  # ≤ 4 KB nhưng lồng sâu hơn giới hạn đệ quy của json -> RecursionError
+    assert len(raw) <= 4096
+    fake = FakeSerp()
+    r = post(make_tg_app(fake), raw=raw)
+    assert r.status_code == 400 and r.json() == {"loi": tra_google.MSG_BAD_BODY}
+    assert r.headers.get("access-control-allow-origin") == ORIGIN
+    r = post(make_tg_app(fake), raw=b'{"q": ' + b"[" * 4000 + b"}")
+    assert r.status_code == 400 and r.json() == {"loi": tra_google.MSG_BAD_BODY}
+    assert fake.calls == [] and fake.account_calls == []
+
+
+def test_google_khong_co_ket_qua_200_rong_va_luu_bo_nho_dem():
+    fake = FakeSerp((200, NO_RESULTS_BODY))
+    app = make_tg_app(fake, Clock())
+    a = post(app, {"q": "zzqxw vvkpt"})
+    assert a.status_code == 200 and a.json() == {"ket_qua": [], "cache": False}
+    b = post(app, {"q": "ZZQXW  vvkpt"})
+    assert b.status_code == 200 and b.json() == {"ket_qua": [], "cache": True}
+    assert len(fake.calls) == 1
+
+
+def test_luot_serpapi_loi_van_tinh_tran_gio():
+    fake = FakeSerp((500, b""))
+    app = make_tg_app(fake, Clock(), tra_google_per_hour=2)
+    assert post(app, {"q": "a"}).status_code == 502
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 502
+    r = post(app, {"q": "c"}, ip="198.51.100.32")
+    assert r.status_code == 429 and len(fake.calls) == 2
+
+
+def test_cua_so_truot_nha_luot_cu_giua_gio_retry_after_dung_giay():
+    clock = Clock(1000.0)
+    fake = FakeSerp()
+    app = make_tg_app(fake, clock, tra_google_per_hour=2)
+    assert post(app, {"q": "a"}).status_code == 200            # lượt lúc 1000
+    clock.t = 2000.0
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 200  # lượt lúc 2000
+    clock.t = 3000.0
+    r = post(app, {"q": "c"}, ip="198.51.100.32")
+    assert r.status_code == 429 and r.headers["retry-after"] == "1600"  # lượt 1000 hết hạn lúc 4600
+    assert "1600" in r.json()["loi"]
+    clock.t = 4599.0
+    r = post(app, {"q": "c"}, ip="198.51.100.32")
+    assert r.status_code == 429 and r.headers["retry-after"] == "1"
+    clock.t = 4600.0  # giữa giờ: lượt 1000 được nhả, lượt 2000 vẫn còn
+    assert post(app, {"q": "c"}, ip="198.51.100.32").status_code == 200
+    r = post(app, {"q": "d"}, ip="198.51.100.33")
+    assert r.status_code == 429 and r.headers["retry-after"] == str(2000 + 3600 - 4600)
+    assert len(fake.calls) == 3
+
+
+def test_tran_ngay_mac_dinh_6_dem_luot_that_theo_ngay_utc():
+    assert Settings().tra_google_per_day == 6
+    clock = Clock(1000.0)  # 1000 giây sau 00:00 UTC ngày 1970-01-01
+    fake = FakeSerp((200, serp_body()))
+    app = make_tg_app(fake, clock, tra_google_per_day=3)
+    assert post(app, {"q": "a"}).status_code == 200
+    fake.reply = (500, b"")
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 502  # lượt lỗi vẫn tính
+    fake.reply = (200, serp_body())
+    assert post(app, {"q": "c"}, ip="198.51.100.32").status_code == 200
+    r = post(app, {"q": "d"}, ip="198.51.100.33")
+    assert r.status_code == 429 and set(r.json()) == {"loi"} and r.json()["loi"]
+    assert r.headers["retry-after"] == str(86400 - 1000)
+    assert r.headers.get("access-control-allow-origin") == ORIGIN
+    assert len(fake.calls) == 3 and len(fake.account_calls) == 1  # bị chặn trước khi đọc tài khoản / gọi
+    # bộ nhớ đệm vẫn trả được
+    assert post(app, {"q": "a"}, ip="198.51.100.34").json()["cache"] is True
+    clock.t = 86400.0  # sang ngày UTC mới
+    assert post(app, {"q": "d"}, ip="198.51.100.33").status_code == 200
+    assert len(fake.calls) == 4
+
+
+def test_tran_gio_chan_thi_khong_tieu_luot_ngay():
+    clock = Clock(1000.0)
+    fake = FakeSerp()
+    app = make_tg_app(fake, clock, tra_google_per_hour=1, tra_google_per_day=2)
+    assert post(app, {"q": "a"}).status_code == 200
+    r = post(app, {"q": "b"}, ip="198.51.100.31")
+    assert r.status_code == 429 and r.json()["loi"] == tra_google.MSG_SERVER_CAP.format(retry=3600)
+    clock.t += 3601
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 200  # lượt ngày thứ 2
+    clock.t += 3601
+    r = post(app, {"q": "c"}, ip="198.51.100.32")
+    assert r.status_code == 429 and r.json()["loi"] != tra_google.MSG_SERVER_CAP.format(retry=3600)
+    assert len(fake.calls) == 2
+
+
+def test_tran_thang_qua_account_api():
+    clock = Clock(1000.0)
+    fake = FakeSerp(account=(200, account_body(198)))
+    app = make_tg_app(fake, clock)  # TRA_GOOGLE_MONTH_CAP mặc định 200
+    assert Settings().tra_google_month_cap == 200
+    assert post(app, {"q": "a"}).status_code == 200   # 198 + 0 < 200
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 200  # 198 + 1 < 200
+    r = post(app, {"q": "c"}, ip="198.51.100.32")      # 198 + 2 ≥ 200
+    assert r.status_code == 429 and set(r.json()) == {"loi"}
+    assert "đã dùng hết lượt tra Google của tháng" in r.json()["loi"]
+    assert r.headers.get("access-control-allow-origin") == ORIGIN
+    assert len(fake.calls) == 2 and len(fake.account_calls) == 1  # account đọc 1 lần, giữ 10 phút
+    url, timeout = fake.account_calls[0]
+    parts = urlsplit(url)
+    assert parts.scheme == "https" and parts.hostname == "serpapi.com" and parts.path == "/account.json"
+    assert parse_qs(parts.query) == {"api_key": [KEY]}
+    # q đã có trong bộ nhớ đệm vẫn trả được
+    assert post(app, {"q": "a"}, ip="198.51.100.33").json()["cache"] is True
+    # sau 10 phút đọc lại account (SerpApi đếm lại từ 0 ở kỳ mới) -> được tra tiếp
+    clock.t += 601
+    fake.account = (200, account_body(0))
+    assert post(app, {"q": "c"}, ip="198.51.100.32").status_code == 200
+    assert len(fake.account_calls) == 2 and len(fake.calls) == 3
+
+
+def test_tran_thang_dat_bien():
+    fake = FakeSerp(account=(200, account_body(4)))
+    app = make_tg_app(fake, Clock(), tra_google_month_cap=5)
+    assert post(app, {"q": "a"}).status_code == 200
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 429
+    assert len(fake.calls) == 1
+
+
+@pytest.mark.parametrize("account", [
+    (500, b""), (401, b""), (429, b""), (200, b"<html>"), (200, b"{}"), (200, b'{"this_month_usage": "12"}'),
+    (200, b'{"this_month_usage": true}'), (200, b'{"this_month_usage": -1}'), (200, b"[]"),
+    TimeoutError("het gio"), OSError("mat mang"), ValueError("la"),
+])
+def test_account_loi_503_khong_goi_tim_kiem(account):
+    fake = FakeSerp(account=account)
+    app = make_tg_app(fake, Clock())
+    r = post(app, {"q": "mì"})
+    assert r.status_code == 503 and set(r.json()) == {"loi"} and r.json()["loi"]
+    assert r.headers.get("access-control-allow-origin") == ORIGIN
+    assert fake.calls == [] and len(fake.account_calls) == 1
+    assert get(app, "/health").status_code == 200
+    # lỗi không được nhớ: lượt sau đọc lại account
+    fake.account = (200, account_body(0))
+    assert post(app, {"q": "mì"}).status_code == 200
+    assert len(fake.account_calls) == 2 and len(fake.calls) == 1
 
 
 def test_q_200_ky_tu_duoc():
@@ -450,13 +699,19 @@ def test_khoa_va_q_khong_co_trong_log_va_phan_hoi(caplog):
         texts.append(post(a, {"q": Q_RIENG}).text)
 
     def boom(url, timeout):
+        if is_account(url):
+            return 200, account_body(0)
         raise ValueError(url)
 
+    def account_boom(url, timeout):
+        raise ValueError(url)  # account.json lỗi lạ -> 503, câu lỗi không lộ URL / khóa
+
     texts.append(post(make_tg_app(boom), {"q": Q_RIENG}).text)
+    texts.append(post(make_tg_app(account_boom), {"q": Q_RIENG}).text)
     texts.append(post(make_tg_app(FakeSerp(), serpapi_key=""), {"q": Q_RIENG}).text)
     log_text = caplog.text
     assert "serpapi gọi" in log_text and "cache trúng" in log_text and "/tra-google 200" in log_text
-    for secret in [KEY, Q_RIENG, "banh quy", "serpapi.com", "api_key", "het gio", "search.json"]:
+    for secret in [KEY, Q_RIENG, "banh quy", "serpapi.com", "api_key", "het gio", "search.json", "account.json"]:
         assert secret not in log_text, f"log có {secret!r}"
         for t in texts:
             assert secret not in t, f"phản hồi có {secret!r}"
@@ -468,11 +723,11 @@ def test_khoa_va_q_khong_co_trong_log_va_phan_hoi(caplog):
 def test_settings_mac_dinh_va_doc_bien():
     s = load_settings({})
     assert s.serpapi_key == "" and s.tra_google_per_hour == 30 and s.tra_google_user_per_hour == 10
-    assert s.tra_google_cache_days == 7
+    assert s.tra_google_cache_days == 7 and s.tra_google_per_day == 6 and s.tra_google_month_cap == 200
     s = load_settings({"SERPAPI_KEY": "  " + KEY + " ", "TRA_GOOGLE_PER_HOUR": "5", "TRA_GOOGLE_USER_PER_HOUR": "2",
-                       "TRA_GOOGLE_CACHE_DAYS": "3"})
+                       "TRA_GOOGLE_CACHE_DAYS": "3", "TRA_GOOGLE_PER_DAY": "4", "TRA_GOOGLE_MONTH_CAP": "150"})
     assert s.serpapi_key == KEY and s.tra_google_per_hour == 5 and s.tra_google_user_per_hour == 2
-    assert s.tra_google_cache_days == 3
+    assert s.tra_google_cache_days == 3 and s.tra_google_per_day == 4 and s.tra_google_month_cap == 150
     assert KEY not in repr(s) and KEY not in str(s)
 
 
@@ -480,6 +735,8 @@ def test_settings_mac_dinh_va_doc_bien():
     ("TRA_GOOGLE_PER_HOUR", "abc"), ("TRA_GOOGLE_PER_HOUR", "0"), ("TRA_GOOGLE_PER_HOUR", "-1"),
     ("TRA_GOOGLE_USER_PER_HOUR", "1.5"), ("TRA_GOOGLE_USER_PER_HOUR", "0"), ("TRA_GOOGLE_CACHE_DAYS", "bay"),
     ("TRA_GOOGLE_CACHE_DAYS", "0"), ("SERPAPI_KEY", "co khoang trang"),
+    ("TRA_GOOGLE_PER_DAY", "sau"), ("TRA_GOOGLE_PER_DAY", "0"), ("TRA_GOOGLE_PER_DAY", "-6"), ("TRA_GOOGLE_PER_DAY", "6.5"),
+    ("TRA_GOOGLE_MONTH_CAP", "hai tram"), ("TRA_GOOGLE_MONTH_CAP", "0"), ("TRA_GOOGLE_MONTH_CAP", "1e3"),
 ])
 def test_settings_gia_tri_la_khong_khoi_dong_chi_neu_ten(name, value):
     with pytest.raises(SettingsError) as ei:
