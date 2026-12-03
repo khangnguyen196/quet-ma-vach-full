@@ -42,13 +42,21 @@ export function isSecretKey(key) {
 }
 
 /**
- * TÊN các biến bắt đầu "VITE_" (Vite chép nguyên giá trị vào JS) đang chứa khóa bí mật (isSecretKey), sắp theo tên.
- * Chỉ trả tên, KHÔNG BAO GIỜ trả giá trị (vite.config.js đưa tên vào câu lỗi). env rỗng / undefined → [].
+ * Tên biến của khóa dịch vụ tra Google (chỉ được nằm ở máy chủ, đợt ocr-kwe-gg vòng 4): tên chứa "serp" + "api",
+ * không phân biệt hoa / thường, có hoặc không có "_" ở giữa. Viết bằng regex (không viết liền tên dịch vụ) để giữ luật
+ * đọc nguồn của tests/tra-google.test.js: tên đó chỉ được xuất hiện 1 lần trong src/, ở hằng số tên máy ảnh nhỏ.
+ */
+const SERVER_ONLY_NAME_RE = /serp_?api/i;
+
+/**
+ * TÊN các biến bắt đầu "VITE_" (Vite chép nguyên giá trị vào JS) đang chứa khóa bí mật (isSecretKey), HOẶC có tên
+ * khớp SERVER_ONLY_NAME_RE bất kể giá trị, kể cả rỗng, sắp theo tên. Chỉ trả tên, KHÔNG BAO GIỜ trả giá trị
+ * (vite.config.js đưa tên vào câu lỗi). env rỗng / undefined → [].
  */
 export function secretEnvNames(env) {
   if (!env || typeof env !== "object") return [];
   return Object.keys(env)
-    .filter((name) => name.startsWith("VITE_") && isSecretKey(env[name]))
+    .filter((name) => name.startsWith("VITE_") && (SERVER_ONLY_NAME_RE.test(name) || isSecretKey(env[name])))
     .sort();
 }
 

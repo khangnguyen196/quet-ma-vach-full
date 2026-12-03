@@ -130,6 +130,10 @@ describe("secretEnvNames(env) (vite.config.js chặn build)", () => {
     );
   });
 
+  test("VITE_SERP_API_KEY (có _ ở giữa) → cũng chặn", () => {
+    assert.deepEqual(auth.secretEnvNames({ VITE_SERP_API_KEY: "x", VITE_SERPXAPI: "x" }), ["VITE_SERP_API_KEY"]);
+  });
+
   test("authConfig không đổi khi có biến serpapi", () => {
     assert.deepEqual(
       auth.authConfig({ VITE_SUPABASE_URL: URL_OK, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x", VITE_SERPAPI_KEY: "abc" }),
