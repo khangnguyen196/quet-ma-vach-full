@@ -191,7 +191,8 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
 - Gọi `https://serpapi.com/search.json` bằng `urllib` (thư viện chuẩn), `engine=google`, `gl=vn`, `hl=vi`, `num=10`,
   `api_key` = `SERPAPI_KEY`, hết giờ 15 giây (`SERPAPI_TIMEOUT_S`), chạy trong threadpool (không chặn `/ocr` / `/health`).
   Đọc `account.json` hết giờ 5 giây (`ACCOUNT_TIMEOUT_S`, vòng 3; hằng số trong `tra_google.py`, không phải biến): cả
-  lượt máy chủ tối đa ~20 giây, app chờ tối đa 30 giây (`TRA_GOOGLE_TIMEOUT_MS` của `src/tra-google.js`).
+  lượt máy chủ khoảng 20 giây (5 + 15, chưa kể thời gian chờ khóa / threadpool), app chờ khoảng 30 giây
+  (`TRA_GOOGLE_TIMEOUT_MS` của `src/tra-google.js`).
 - `ket_qua`: tối đa 10 mục từ `organic_results`, giữ thứ tự Google. `link` chỉ `http(s)://` (mục có link khác bị bỏ; chuỗi
   có ký tự `\` bị từ chối, vòng 3: `urlsplit` và trình duyệt hiểu tên máy khác nhau);
   `anh_nho` (vòng 3, hướng (b)) chỉ `https://` có tên máy ĐÚNG `serpapi.com` VÀ đường dẫn bắt đầu `/searches/` (ảnh
@@ -201,12 +202,17 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   SerpApi, thiếu thì tên miền của link (bỏ `www.`); `tieu_de` ≤ 300, `mo_ta` ≤ 1.000 ký tự. `cache: true` = lấy từ bộ nhớ đệm.
 - **Google không có kết quả** (vòng 3): https://serpapi.com/api-status-and-error-codes ghi HTTP 200,
   `search_metadata.status` = `"Success"`, `error` = `"Google hasn't returned any results for this query."` và
-  `search_information.organic_results_state` = `"Fully empty"`. Khi không có `organic_results`:
-  - `status` = `"Success"` VÀ (`error` chứa "hasn't returned any results" HOẶC `organic_results_state` là "Fully empty",
-    so chữ thường) -> `{"ket_qua": [], "cache": false}` và LƯU vào bộ nhớ đệm (lần sau cùng `q` không gọi SerpApi);
-  - `"Success"` mà không có 2 dấu hiệu trên (hoặc không có `status` mà có câu error trên) -> `{"ket_qua": [], "cache":
-    false}` nhưng KHÔNG lưu (lần sau cùng `q` gọi lại), log `tra-google: không có organic (không lưu)`;
-  - còn lại (status `Error`, JSON lạ) -> 502. Không gọi theo chuyển hướng: SerpApi trả 3xx -> 502.
+  `search_information.organic_results_state` = `"Fully empty"`. Vòng 4: `[]` chỉ lưu khi CHẮC CHẮN rỗng, áp dụng cho
+  MỌI đường ra kết quả rỗng (không có khóa `organic_results`, `organic_results` = `[]`, hoặc mọi mục bị lọc vì link sai):
+  - `status` = `"Success"` VÀ (`error` hạ chữ thường chứa "hasn't returned any results" HOẶC `organic_results_state` hạ
+    chữ thường là "fully empty"; CẢ 2 dấu hiệu so chữ thường) -> `{"ket_qua": [], "cache": false}` và LƯU vào bộ nhớ
+    đệm (lần sau cùng `q` không gọi SerpApi);
+  - còn lại (`"Success"` mà không có 2 dấu hiệu trên, không có `status`, status khác kèm `organic_results`) ->
+    `{"ket_qua": [], "cache": false}` nhưng KHÔNG lưu (lần sau cùng `q` gọi lại), log
+    `tra-google: không có organic (không lưu)`;
+  - không có khóa `organic_results` mà status không phải `"Success"` (và không phải "không có status kèm câu error trên":
+    trường hợp đó là `[]` không lưu) -> 502 (status `Error`, JSON lạ). Không gọi theo chuyển hướng: SerpApi trả 3xx -> 502.
+  - Có ≥ 1 mục: lưu như cũ.
 - **Thứ tự kiểm** (vòng 3): giới hạn IP (`RATE_LIMIT_PER_MIN`, dùng CHUNG bộ đếm với `/ocr`) -> kiểm token như `/ocr`
   (`AUTH_MODE=supabase`: thiếu / sai token -> 401) -> đọc `q` -> trần mỗi người `TRA_GOOGLE_USER_PER_HOUR` (chỉ xem) ->
   **bộ nhớ đệm** (trúng thì trả luôn, không tính lượt nào) -> thiếu `SERPAPI_KEY` -> 503 (không gọi gì ra ngoài) -> trần

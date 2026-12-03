@@ -260,7 +260,9 @@ Thiếu khóa thì máy chủ vẫn chạy, `/ocr` không đổi, `/tra-google` 
 **Kiểm sau khi trỏ**:
 - Mở `https://<địa chỉ app>/health` (lần đầu chờ máy chủ thức dậy): `"ok":true`, **`"commit":"<7 ký tự>"` đúng tag**,
   `"catalog":{"loaded":true,…}` như trước. `/health` không cho biết đã có khóa hay chưa (không bao giờ lộ biến môi trường).
-- Mở app trên GitHub Pages, đăng nhập, bấm "Tra Google", chọn 1 ảnh mặt trước: khung "Kết quả Google" có danh sách là
+- CHỈ làm bước này SAU KHI `/health` cho đúng `commit` ở trên. **Chọn 1 ảnh ở trang Tra Google là tốn NGAY 1 lượt
+  SerpApi thật** (app tự rút từ khóa rồi tra luôn, không hỏi lại; bấm "Tra lại" câu mới cũng tốn 1 lượt), nên chỉ thử 1
+  ảnh. Mở app trên GitHub Pages, đăng nhập, bấm "Tra Google", chọn 1 ảnh mặt trước: khung "Kết quả Google" có danh sách là
   xong (mỗi câu tra mới tốn 1 lượt SerpApi; cùng câu trong 7 ngày lấy từ bộ nhớ đệm, không tốn lượt, trừ khi máy chủ ngủ
   dậy thì bộ nhớ đệm rỗng). Thấy "Máy chủ chưa được cấu hình để tra Google." là biến `SERPAPI_KEY` chưa trỏ đúng secret
   (làm lại bước 2); thấy "Máy chủ chưa có chức năng Tra Google (máy chủ cũ)." là đang chạy ảnh cũ (kiểm `commit`).
