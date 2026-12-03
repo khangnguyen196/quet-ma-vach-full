@@ -91,11 +91,33 @@ describe("cleanItems (lọc lại kết quả máy chủ)", () => {
     ]);
     assert.deepEqual(out.map((x) => x.link), ["http://ok.example.com/a"]);
   });
-  // Máy chủ còn nhận ảnh của máy ảnh SerpApi; app thì không (luật: src/*.js không chứa tên dịch vụ đó), nên ảnh đó
-  // bị bỏ ở app (kết quả hiện không ảnh). Xem báo cáo vòng 2 lượt B.
-  test("ảnh nhỏ: chỉ https *.gstatic.com (so tên máy) hoặc data:image ≤ 8 KB; còn lại (kể cả máy ảnh SerpApi) rỗng", () => {
+  test("link có ký tự \"\\\" bị bỏ (như _http_url của máy chủ, vòng 3)", () => {
+    const out = tg.cleanItems([ITEM(0, { link: "https://evil.example\\.gstatic.com/a" }), ITEM(1, { link: "https://ok.example.com\\a" }),
+      ITEM(2)]);
+    assert.deepEqual(out.map((x) => x.link), ["https://vi.example.com/sp/2"]);
+  });
+  // Vòng 3 (ảnh nhỏ hướng (b)): app nhận thêm https://serpapi.com/searches/… như máy chủ (server/tra_google.py
+  // clean_thumb), cùng bộ ca với test máy chủ test_anh_nho_serpapi_chi_duong_searches.
+  test("ảnh nhỏ: https serpapi.com + đường /searches/, https *.gstatic.com (so tên máy) hoặc data:image ≤ 8 KB; còn lại rỗng", () => {
     const thumbs = [
       ["https://encrypted-tbn0.gstatic.com/images?q=1", true],
+      ["https://serpapi.com/searches/x/images/y.jpeg", true],
+      ["https://serpapi.com/searches/abc123/images/0.jpeg", true],
+      ["https://SERPAPI.com/searches/a/images/2.png", true],
+      ["https://serpapi.com/search.json", false],
+      ["https://serpapi.com/search.json?api_key=x", false],
+      ["https://serpapi.com/", false],
+      ["https://serpapi.com", false],
+      ["https://www.serpapi.com/searches/x/images/y.jpeg", false],
+      ["http://serpapi.com/searches/x/images/y.jpeg", false],
+      ["https://serpapi.com.evil/searches/x/images/y.jpeg", false],
+      ["https://serpapi.com.evil.example/searches/x/images/y.jpeg", false],
+      ["https://serpapi.com/searchesx/y.jpeg", false],
+      ["https://serpapi.com/searches", false],
+      ["https://serpapi.com/searches/../search.json", false],
+      ["https://serpapi.com/searches/%2e%2e/search.json", false],
+      ["https://serpapi.com/x/searches/y.jpeg", false],
+      ["https://evil.example\\.gstatic.com/a", false],
       ["https://serpapi.com/x.jpg", false],
       ["http://serpapi.com/x.jpg", false],
       ["https://serpapi.com.evil.example/x.jpg", false],
@@ -275,7 +297,7 @@ describe("searchGoogle (fetch giả, không bao giờ ném)", () => {
 
     const t = await tg.searchGoogle({ base: BASE, token: TOKEN, q: "a", fetch: fakeFetch(hang), timeoutMs: 30 });
     assert.equal(t.kind, "timeout");
-    assert.equal(tg.TRA_GOOGLE_TIMEOUT_MS, 20000);
+    assert.equal(tg.TRA_GOOGLE_TIMEOUT_MS, 30000); // vòng 3: máy chủ tối đa ~20 giây (account 5 + tìm 15); cũ 20000
   });
   test("fetch ném lỗi lạ / không phải hàm → không ném", async () => {
     const r = await tg.searchGoogle({ base: BASE, token: TOKEN, q: "a", fetch: () => { throw new Error("x"); } });
@@ -335,14 +357,113 @@ describe("render: khung Tra Google (mọi dữ liệu qua esc())", () => {
   });
 });
 
-describe("mã nguồn app không chứa khóa / tên SerpApi", () => {
-  test('src/*.js và index.html không có "serpapi" / "api_key" / "SERPAPI_KEY"', () => {
-    const files = fs.readdirSync(new URL("../src/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => `src/${f}`);
-    files.push("index.html");
-    assert.ok(files.includes("src/tra-google.js"), "chưa có src/tra-google.js");
-    for (const f of files) {
-      const s = fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8");
-      for (const bad of [/serpapi/i, /api_key/i, /SERPAPI_KEY/]) assert.doesNotMatch(s, bad, `${f} chứa ${bad}`);
-    }
+// Luật đọc nguồn (vòng 3): src/*.js + index.html CẤM api_key, SERPAPI_KEY, "search.json", "account.json"; chữ "serpapi"
+// (không phân biệt hoa thường, tính cả comment) chỉ được xuất hiện ĐÚNG MỘT lần, ở dòng khai báo hằng số tên máy ảnh
+// nhỏ trong src/tra-google.js (vd: const THUMB_HOST = "serpapi.com";).
+const SOURCE_FORBIDDEN = [/api_key/i, /SERPAPI_KEY/, /search\.json/i, /account\.json/i];
+const THUMB_HOST_DECL_RE = /^\s*(?:export\s+)?const\s+[A-Z][A-Z0-9_]*\s*=\s*["']serpapi\.com["'];?\s*(?:\/\/.*)?$/;
+
+/** files = { "src/x.js": nội dung, … } → danh sách vi phạm (rỗng = đạt). */
+function sourceRuleViolations(files) {
+  const out = [];
+  const hits = [];
+  for (const [f, s] of Object.entries(files)) {
+    for (const bad of SOURCE_FORBIDDEN) if (bad.test(s)) out.push(`${f} chứa ${bad}`);
+    s.split("\n").forEach((line, i) => {
+      for (const _ of line.matchAll(/serpapi/gi)) hits.push({ f, n: i + 1, line });
+    });
+  }
+  if (hits.length !== 1) {
+    out.push(`chữ "serpapi" phải xuất hiện đúng 1 lần, thấy ${hits.length} (${hits.map((h) => `${h.f}:${h.n}`).join(", ")})`);
+  } else if (hits[0].f !== "src/tra-google.js") {
+    out.push(`chữ "serpapi" chỉ được ở src/tra-google.js, đang ở ${hits[0].f}:${hits[0].n}`);
+  } else if (!THUMB_HOST_DECL_RE.test(hits[0].line)) {
+    out.push(`chữ "serpapi" phải nằm ở dòng khai báo hằng số tên máy (const X = "serpapi.com";), đang là: ${hits[0].line.trim()}`);
+  }
+  return out;
+}
+
+function appSources() {
+  const names = fs.readdirSync(new URL("../src/", import.meta.url)).filter((f) => f.endsWith(".js")).map((f) => `src/${f}`);
+  names.push("index.html");
+  return Object.fromEntries(names.map((f) => [f, fs.readFileSync(new URL(`../${f}`, import.meta.url), "utf8")]));
+}
+
+describe("mã nguồn app không chứa khóa / địa chỉ gọi dịch vụ tìm kiếm", () => {
+  test('src/*.js + index.html: không api_key / SERPAPI_KEY / search.json / account.json; "serpapi" đúng 1 lần ở hằng số tên máy ảnh của src/tra-google.js', () => {
+    const files = appSources();
+    assert.ok("src/tra-google.js" in files, "chưa có src/tra-google.js");
+    assert.deepEqual(sourceRuleViolations(files), []);
+  });
+  test("luật bắt được chuỗi mẫu sai", () => {
+    const real = appSources();
+    const decl = 'const THUMB_HOST = "serpapi.com";';
+    const ok = { "src/tra-google.js": `a\n${decl}\nb`, "src/x.js": "x", "index.html": "<p></p>" };
+    assert.deepEqual(sourceRuleViolations(ok), []);
+    for (const [label, files] of [
+      ["gọi thẳng serpapi.com/search.json ở file khác", { ...real, "src/x.js": 'fetch("https://serpapi.com/search.json?q=a")' }],
+      ["search.json trong tra-google.js", { ...ok, "src/tra-google.js": `${decl}\nconst U = "https://x.example/search.json";` }],
+      ["account.json trong index.html", { ...ok, "index.html": '<a href="/account.json">x</a>' }],
+      ["api_key", { ...ok, "src/x.js": "const p = { api_key: k };" }],
+      ["SERPAPI_KEY (đếm cả chữ serpapi lần 2)", { ...ok, "src/x.js": "import.meta.env.VITE_SERPAPI_KEY" }],
+      ["comment nhắc serpapi (2 lần)", { ...ok, "src/tra-google.js": `// ảnh của serpapi\n${decl}` }],
+      ["hằng số ở file khác", { "src/tra-google.js": "x", "src/other.js": decl }],
+      ["không phải dòng khai báo hằng số", { ...ok, "src/tra-google.js": 'if (h === "serpapi.com") ok();' }],
+      ["không có lần nào", { ...ok, "src/tra-google.js": "x" }],
+    ]) assert.notDeepEqual(sourceRuleViolations(files), [], label);
+  });
+});
+
+// P2-4 (vòng 3): 401 của /tra-google (tra lần đầu và "Tra lại", cả hai qua runGoogleSearch) hiện googleLogin +
+// btnGoogleLogin như nhánh err.showRelogin của lỗi ảnh; KHÔNG tự gửi lại (đúng 1 lời gọi searchGoogle(). DOM thật kiểm
+// bằng Playwright ngoài repo.
+function blockFrom(code, from) {
+  const open = code.indexOf("{", from);
+  let depth = 0, quote = null;
+  for (let i = open; i < code.length; i++) {
+    const c = code[i];
+    if (quote) { if (c === "\\") { i++; continue; } if (c === quote) quote = null; continue; }
+    if (c === "'" || c === '"' || c === "`") { quote = c; continue; }
+    if (c === "{") depth++;
+    else if (c === "}" && --depth === 0) return code.slice(open, i + 1);
+  }
+  return "";
+}
+
+function googleAuthViolations(code) {
+  const m = /\basync\s+function\s+runGoogleSearch\s*\(/.exec(code);
+  if (!m) return ["main.js phải có async function runGoogleSearch(…)"];
+  const body = blockFrom(code, m.index + m[0].length);
+  const out = [];
+  const branch = /\bif\s*\([^)]*\.kind\s*===\s*["']auth["'][^)]*\)\s*\{/.exec(body);
+  if (!branch) out.push('runGoogleSearch phải có nhánh if (… <kết quả>.kind === "auth" …) { … }');
+  else {
+    const blk = blockFrom(body, branch.index + branch[0].length - 1);
+    if (!/\bgoogleLogin\.hidden\s*=\s*false\b/.test(blk)) out.push("nhánh auth phải hiện googleLogin (googleLogin.hidden = false)");
+    if (!/\bbtnGoogleLogin\.hidden\s*=\s*false\b/.test(blk)) out.push("nhánh auth phải hiện btnGoogleLogin (btnGoogleLogin.hidden = false)");
+  }
+  const calls = [...body.matchAll(/\bsearchGoogle\s*\(/g)].length;
+  if (calls !== 1) out.push(`runGoogleSearch phải gọi searchGoogle( đúng 1 lần (không tự gửi lại), thấy ${calls}`);
+  const runs = [...code.matchAll(/\bawait\s+runGoogleSearch\s*\(/g)].length;
+  if (runs < 2) out.push(`tra lần đầu và "Tra lại" đều phải đi qua runGoogleSearch( (thấy ${runs} lời gọi)`);
+  return out;
+}
+
+describe("main.js: 401 của Tra Google hiện nút đăng nhập (đọc nguồn)", () => {
+  const MAIN = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  test("runGoogleSearch: kind auth → googleLogin + btnGoogleLogin hiện, không tự gửi lại", () => {
+    assert.deepEqual(googleAuthViolations(MAIN), []);
+  });
+  test("luật bắt được chuỗi mẫu sai", () => {
+    const fn = (inner) => `async function runGoogleSearch(id, signal, q) {\nconst res = await searchGoogle({ q });\n${inner}\n}\n` +
+      "a.addEventListener('change', async () => { await runGoogleSearch(1, s, q); });\nb.addEventListener('submit', async () => { await runGoogleSearch(2, s, q); });";
+    const good = 'if (res.kind === "auth") { googleLogin.hidden = false; btnGoogleLogin.hidden = false; }';
+    assert.deepEqual(googleAuthViolations(fn(good)), []);
+    for (const [label, code] of [
+      ["không có nhánh auth", fn("")],
+      ["nhánh auth không hiện nút", fn('if (res.kind === "auth") { googleLogin.hidden = false; }')],
+      ["tự gửi lại khi 401", fn('if (res.kind === "auth") { googleLogin.hidden = false; btnGoogleLogin.hidden = false; await searchGoogle({ q }); }')],
+      ["Tra lại không qua runGoogleSearch", fn(good).replace("await runGoogleSearch(2, s, q);", "await searchGoogle({ q });")],
+    ]) assert.notDeepEqual(googleAuthViolations(code), [], label);
   });
 });

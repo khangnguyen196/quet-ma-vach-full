@@ -442,6 +442,23 @@ describe("main.js: luật nối Chụp mặt trước (đọc nguồn)", () => {
     ]) assert.notDeepEqual(rule17(code), [], label);
   });
 
+  // Đợt ocr-kwe-gg vòng 3 (chỉ siết, không đổi 17 luật): pickHandlerBody / pickBody lấy handler từ lời gọi sendOcr(
+  // ĐẦU TIÊN. Màn Tra Google cũng gọi sendOcr(; nếu handler của nó đứng trước thì các luật trên kiểm nhầm handler.
+  test("(kèm) handler lấy từ sendOcr( đầu tiên đúng là frontFile.addEventListener(\"change\"…) (Chụp mặt trước)", () => {
+    assert.deepEqual(pickOwnerViolations(CODE), []);
+  });
+  test("(kèm) luật bắt được chuỗi mẫu sai (handler Tra Google đứng trước)", () => {
+    const front = 'frontFile.addEventListener("change", async (ev) => {\nconst r = await sendOcr({});\n});';
+    const google = 'googleFile.addEventListener("change", async (ev) => {\nconst r = await sendOcr({});\n});';
+    assert.deepEqual(pickOwnerViolations(`${front}\n${google}`), []);
+    const bad = pickOwnerViolations(`${google}\n${front}`);
+    assert.equal(bad.length, 1);
+    assert.match(bad[0], /googleFile/);
+    assert.match(bad[0], /kiểm nhầm/);
+    assert.notDeepEqual(pickOwnerViolations('frontFile.addEventListener("change", async () => {});\nconst r = sendOcr({});'), []);
+    assert.notDeepEqual(pickOwnerViolations(front.replace("sendOcr", "x")), []);
+  });
+
   test("(11) #frontMsg không nói sai: lookup báo lượt tự mở lỗi + xóa câu khi tra không từ ảnh; confirmPhoto đổi câu", () => {
     const body = lookupBody(CODE);
     assert.match(body, /\bphotoFollowMessage\s*\(\s*["']openFailed["']\s*\)/, "lookup: lượt tự mở lỗi → photoFollowMessage(\"openFailed\")");
@@ -625,6 +642,22 @@ function pickBody(code) {
   const h = [...code.matchAll(/addEventListener\(\s*["']change["']\s*,/g)].filter((m) => m.index < send.index).at(-1);
   if (!h) return null;
   return blockAt(code, h.index + h[0].length);
+}
+
+/** Kiểm kèm (ocr-kwe-gg vòng 3): handler "change" mà pickHandlerBody / pickBody chọn (handler gần nhất đứng trước
+ *  sendOcr( đầu tiên) phải là của frontFile và chứa sendOcr( đó. Trả danh sách vi phạm. */
+function pickOwnerViolations(code) {
+  const send = /\bsendOcr\s*\(/.exec(code);
+  if (!send) return ["không có lời gọi sendOcr("];
+  const h = [...code.matchAll(/(\w+)\s*\.\s*addEventListener\(\s*["']change["']\s*,/g)].filter((m) => m.index < send.index).at(-1);
+  if (!h) return ["không có addEventListener(\"change\", …) trước sendOcr( đầu tiên"];
+  if (h[1] !== "frontFile") {
+    return [`sendOcr( đầu tiên (dòng ${lineOf(code, send.index)}) nằm sau ${h[1]}.addEventListener("change"…), không phải frontFile: `
+      + "handler Chụp mặt trước phải đứng TRƯỚC mọi handler khác gọi sendOcr( (vd Tra Google), nếu không các luật (2)(8)(15)(17) kiểm nhầm handler"];
+  }
+  const [start, end] = blockAt(code, h.index + h[0].length);
+  if (!(send.index > start && send.index < end)) return ["sendOcr( đầu tiên không nằm trong handler frontFile.addEventListener(\"change\"…)"];
+  return [];
 }
 
 /** Luật (15): mọi lời gọi loadExtra( (không tính dòng khai báo function) nằm trong thân loadFrontExtra. Vòng 8 (NÊN SỬA 2
