@@ -1405,3 +1405,24 @@ Trạng thái: giai đoạn 1 đã lên https://khangnguyen196.github.io/quet-ma
   - Lên main 06d300c ngày 21/11/2026, Deploy run 44889192639 xanh, kiểm Pages Chromium + WebKit 360/390 px đạt (Playwright ngoài repo, chỉ đọc: tra 8934563163150 ra trang sản phẩm có dinh dưỡng / thành phần, 0000000000000 báo "Chưa có mã … trong Open Food Facts", khối tài khoản + nút "Đăng nhập để dùng" đúng trạng thái chưa đăng nhập, 0 lỗi console, /sw.js 200; Pages chạy `index-BfGTDlZk.js` trùng bản build của run, `pages_build_version` = 06d300c).
 
 
+- [ ] **Đợt `ocr-kwe-gg`** (từ 03/12/2026; nhánh `ocr-kwe-gg` từ main 83ae8ba): trang mới "Tra Google" trong app: chụp / chọn ảnh → (1) chữ OCR máy chủ R1 đọc được, (2) từ khóa rút ra + ô truy vấn sửa được + "Tra lại", (3) kết quả Google (máy chủ gọi SerpApi qua đường `/tra-google`, có bộ nhớ đệm và trần lượt; lỗi thì hiện link `https://www.google.com/search?q=…`). Bộ rút từ khóa chọn bằng luật chốt trước, đo KHÔNG gọi SerpApi. Không sửa luồng "Chụp mặt trước" / quét mã vạch.
+  - 03/12/2026 vòng 1: chốt luật 1263e6d (`test-ocr/chup-mat-do/tra-google-luat.md`, sha256 514dfabf0b53b2df23f8319c906144207379ff631a57feee003f0395d0ad002b); bộ rút từ khóa `src/keywords.js` (E1 regex, E2 dict, E4 nền, E5 cleanQuery, `buildQuery` ≤ 8 từ) + khung đo `test-ocr/chup-mat-do/tra-google-do.mjs` (`--kiem` trên dữ liệu giả đạt; `--do` 60 ca thật CHƯA chạy, tự kiểm sha256 luật + worktree sạch) + `tra-google-yake.py` (E3) — bộ rút từ khóa + khung đo chưa đo; /tra-google + pytest SerpApi giả (phần sau của vòng 1); quyết định của điều phối: /tra-google cần đăng nhập như /ocr, trần 30/giờ cả máy chủ + 10/giờ/người, bộ nhớ đệm RAM 500 mục 7 ngày (mất khi máy chủ ngủ), dict chính dùng brands.txt trước 426577f ∪ hãng danh mục, yake chỉ được chọn khi có bản JS trùng 60/60.
+  - Điểm đã biết trước khi đo (đã ghi vào luật):
+    1. Nhãn 8938501141040 trống ở `test-ocr/truth.csv` → lấy từ danh mục `public/chup-mat-do/danh-muc-vn.json` (name "mackerel in tomato sauce", brand "three lady cooks"); khung đo kiểm đúng 2 chuỗi này và ghi nguồn nhãn từng mã.
+    2. `test-ocr/dict/brands.txt` hiện tại bị rò: commit 426577f thêm 19 hãng lấy từ truth.csv → E2 chính dùng bản trước 426577f (40 dòng) ∪ hãng danh mục; E2-rò (bản hiện tại) chỉ tham khảo.
+    3. Danh mục 1.452 chứa cả 30 sản phẩm của bộ thử (từ điển hãng của E2, từ vựng T1 của E4 / E5 vì vậy đã biết hãng / tên) → báo thêm bản "ẩn" (danh mục bỏ 30 sp, còn 1.422) cạnh số chính, chỉ tham khảo.
+    4. yake 0.7.3 có sẵn trong `test-ocr\.venv` nhưng chưa có bản JS → E3 chỉ báo số, không được chọn (cần bản JS ra đúng truy vấn như Python ở cả 60 ca).
+    5. Chưa đo: `tra-google-do.mjs --do` để vòng 2 (luật chốt trước khi chạy bất kỳ cách nào trên chữ OCR thật).
+    6. `test-ocr/run_extract.py` không được nạp (gọi `load_dotenv`, đọc `test-ocr/.env`): E1 dùng bản JS `public/ocr-thu/regex.mjs`, E2 viết lại bằng JS (khớp mờ tự viết, không rapidfuzz), E3 chạy bằng `tra-google-yake.py` chỉ import yake.
+  - Kết quả đo (60 ca = 30 ảnh × bộ chữ A / B; chờ vòng 2, `--do`):
+
+    | Cách | 60 ca | Bộ A | Bộ B | Bản ẩn (60) | Ghi chú |
+    |---|---|---|---|---|---|
+    | E4 nền | – | – | – | – | |
+    | E5 cleanQuery | – | – | – | – | |
+    | E1 regex | – | – | – | không có | |
+    | E2 dict | – | – | – | – | |
+    | E3 yake (Python) | – | – | – | không có | chỉ tham khảo (chưa có bản JS) |
+    | E2-rò | – | – | – | không có | chỉ tham khảo |
+
+    Cách được chọn: (chờ vòng 2).
