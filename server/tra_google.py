@@ -3,6 +3,8 @@
 - normalize_q: chữ thường, gộp khoảng trắng; rỗng / > 200 ký tự / không phải chuỗi -> QueryError (400).
 - TtlCache: bộ nhớ đệm trong RAM (tối đa 500 mục, 7 ngày; đồng hồ truyền vào được). Mất khi máy chủ ngủ / khởi động lại.
 - HourLimiter: đếm lượt trong 3.600 giây gần nhất (cửa sổ trượt, RAM), cho trần cả máy chủ và trần mỗi người.
+- UtcDayLimiter: trần ngày UTC cả máy chủ (vòng 2). MonthGuard + read_account_usage: trần tháng qua account.json của
+  SerpApi (miễn phí, không tính lượt: https://serpapi.com/account-api), giữ 10 phút + cộng lượt đã gọi từ lúc đọc.
 - search: gọi SerpApi bằng urllib của thư viện chuẩn (KHÔNG dùng thư viện HTTP của requirements-dev: ảnh Docker không có), engine=google, gl=vn, hl=vi,
   num=10, hết giờ 15 giây; hàm gọi mạng (fetch) truyền vào được để test. Lỗi -> SerpApiError(kind), không kèm câu lỗi
   gốc (câu lỗi của urllib có thể chứa URL có khóa).
@@ -27,7 +29,14 @@ MAX_RESULTS = 10
 SERPAPI_URL = "https://serpapi.com/search.json"
 SERPAPI_TIMEOUT_S = 15
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # phản hồi SerpApi lớn hơn -> coi như dữ liệu lạ
-MAX_THUMB_DATA = 50 * 1024            # ảnh nhỏ dạng data: tối đa 50 KB (cả chuỗi)
+MAX_THUMB_DATA = 8 * 1024             # ảnh nhỏ dạng data: tối đa 8 KB (cả chuỗi)
+THUMB_HOST = "serpapi.com"            # ảnh nhỏ https chỉ từ máy serpapi.com hoặc máy kết thúc bằng .gstatic.com
+THUMB_HOST_SUFFIX = ".gstatic.com"
+SERPAPI_ACCOUNT_URL = "https://serpapi.com/account.json"
+ACCOUNT_TTL_S = 600                   # giữ kết quả account.json 10 phút trong RAM
+# Google không có kết quả: SerpApi trả search_metadata.status "Success" + error "Google hasn't returned any results for
+# this query." (https://serpapi.com/api-status-and-error-codes)
+NO_RESULTS_PHRASE = "hasn't returned any results"
 MAX_URL_LEN = 2048
 MAX_TITLE_LEN = 300
 MAX_SNIPPET_LEN = 1000
@@ -138,12 +147,100 @@ class HourLimiter:
         return True, 0
 
 
+DAY_SECONDS = 86400
+
+
+class UtcDayLimiter:
+    """Đếm lượt của NGÀY UTC hiện tại (đổi ngày lúc 00:00 UTC), trong RAM, như ratelimit.DailyLimiter nhưng có
+    check(record=False) để chỉ xem (trần ngày xem trước, chỉ ghi lượt khi mọi trần khác cũng cho qua).
+    clock = giờ thật dạng epoch giây (time.time; test thay bằng đồng hồ giả)."""
+
+    def __init__(self, per_day: int, clock=time.time):
+        self.per_day = per_day
+        self.clock = clock
+        self._day = None
+        self._count = 0
+
+    def check(self, record: bool = True):
+        """(cho qua?, số giây tới 00:00 UTC nếu bị chặn)."""
+        now = self.clock()
+        day = int(now // DAY_SECONDS)
+        if day != self._day:
+            self._day, self._count = day, 0
+        if self._count >= self.per_day:
+            return False, max(1, math.ceil((day + 1) * DAY_SECONDS - now))
+        if record:
+            self._count += 1
+        return True, 0
+
+
+class AccountError(Exception):
+    """Không đọc được account.json của SerpApi (mạng, mã HTTP lạ, JSON lạ). KHÔNG chứa câu lỗi gốc."""
+
+
+def read_account_usage(api_key: str, fetch=None, timeout: float = SERPAPI_TIMEOUT_S) -> int:
+    """GET account.json (miễn phí, không tính vào lượt tìm theo https://serpapi.com/account-api) -> this_month_usage
+    (số nguyên ≥ 0). Mọi lỗi (kể cả lỗi lạ của hàm gọi) -> AccountError."""
+    fetch = fetch or default_fetch
+    url = SERPAPI_ACCOUNT_URL + "?" + urlencode({"api_key": api_key})
+    try:
+        status, body = fetch(url, timeout)
+        if status != 200 or not isinstance(body, (bytes, bytearray)) or len(body) > MAX_RESPONSE_BYTES:
+            raise AccountError()
+        data = json.loads(bytes(body).decode("utf-8"))
+    except AccountError:
+        raise
+    except Exception:  # noqa: BLE001 - không biết số lượt thì coi như hết (app trả 503, không gọi tìm kiếm)
+        raise AccountError() from None
+    usage = data.get("this_month_usage") if isinstance(data, dict) else None
+    if not isinstance(usage, int) or isinstance(usage, bool) or usage < 0:
+        raise AccountError()
+    return usage
+
+
+class MonthGuard:
+    """Trần tháng: this_month_usage đọc từ account.json, giữ ttl_s giây; cộng thêm số lượt đã gọi từ lúc đọc.
+    usage + thêm ≥ cap -> hết lượt. clock = đồng hồ đơn điệu (giây)."""
+
+    def __init__(self, cap: int, ttl_s: float = ACCOUNT_TTL_S, clock=time.monotonic):
+        self.cap = cap
+        self.ttl_s = ttl_s
+        self.clock = clock
+        self._read_at = None
+        self._usage = 0
+        self._extra = 0
+
+    def needs_refresh(self) -> bool:
+        return self._read_at is None or self.clock() - self._read_at >= self.ttl_s
+
+    def set_usage(self, usage: int) -> None:
+        self._read_at = self.clock()
+        self._usage = usage
+        self._extra = 0
+
+    def allowed(self) -> bool:
+        return self._usage + self._extra < self.cap
+
+    def record(self) -> None:
+        self._extra += 1
+
+
 # ---------------- gọi SerpApi ----------------
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """Không đi theo chuyển hướng (3xx -> HTTPError -> search coi là lỗi upstream), như _NoRedirect của auth.py."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+_opener = urllib.request.build_opener(_NoRedirect)
+
+
 def default_fetch(url: str, timeout: float, opener=None):
-    """GET url bằng urllib -> (mã HTTP, thân bytes, đọc tối đa MAX_RESPONSE_BYTES + 1). Lỗi HTTP -> (mã, b"").
-    Hết giờ -> TimeoutError; lỗi mạng khác -> OSError. Không bao giờ ghi URL ra đâu cả."""
-    opener = opener or urllib.request.urlopen
+    """GET url bằng urllib (KHÔNG đi theo chuyển hướng) -> (mã HTTP, thân bytes, đọc tối đa MAX_RESPONSE_BYTES + 1).
+    Lỗi HTTP / 3xx -> (mã, b""). Hết giờ -> TimeoutError; lỗi mạng khác -> OSError. Không bao giờ ghi URL ra đâu cả."""
+    opener = opener or _opener.open
     try:
         with opener(url, timeout=timeout) as resp:
             status = getattr(resp, "status", None) or resp.getcode()
@@ -224,13 +321,18 @@ def clean_link(value) -> str:
 
 
 def clean_thumb(value) -> str:
-    """Ảnh nhỏ: chỉ https://… hoặc data:image/(png|jpeg|webp|gif);base64,… ≤ 50 KB; còn lại ""."""
+    """Ảnh nhỏ: chỉ https:// có tên máy serpapi.com hoặc kết thúc bằng .gstatic.com (so tên máy sau khi tách URL,
+    không so chuỗi con), hoặc data:image/(png|jpeg|webp|gif);base64,… ≤ 8 KB; còn lại ""."""
     if not isinstance(value, str):
         return ""
     v = value.strip()
     if v.startswith("data:"):
         return v if len(v) <= MAX_THUMB_DATA and _DATA_IMG_RE.fullmatch(v) else ""
-    return _http_url(v, ("https",))
+    v = _http_url(v, ("https",))
+    if not v:
+        return ""
+    host = (urlsplit(v).hostname or "").lower()
+    return v if host == THUMB_HOST or host.endswith(THUMB_HOST_SUFFIX) else ""
 
 
 def host_of(link: str) -> str:
@@ -240,8 +342,19 @@ def host_of(link: str) -> str:
 
 def parse_results(data) -> list:
     """organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}. Mục không phải dict / link không phải
-    http(s) bị bỏ. Thiếu organic_results / không phải danh sách / không phải JSON object -> SerpApiError("bad_json")."""
-    if not isinstance(data, dict) or not isinstance(data.get("organic_results"), list):
+    http(s) bị bỏ. Google không có kết quả (không có organic_results VÀ search_metadata.status == "Success", hoặc không
+    có status mà error là câu "…hasn't returned any results…") -> []. JSON lạ khác (thiếu organic_results, không phải
+    danh sách, không phải JSON object, status khác) -> SerpApiError("bad_json")."""
+    if not isinstance(data, dict):
+        raise SerpApiError("bad_json")
+    if "organic_results" not in data:
+        meta = data.get("search_metadata")
+        status = meta.get("status") if isinstance(meta, dict) else None
+        error = data.get("error")
+        if status == "Success" or (status is None and isinstance(error, str) and NO_RESULTS_PHRASE in error):
+            return []
+        raise SerpApiError("bad_json")
+    if not isinstance(data["organic_results"], list):
         raise SerpApiError("bad_json")
     out = []
     for r in data["organic_results"]:
@@ -274,7 +387,10 @@ ERROR_REPLIES = {
 }
 MSG_NO_KEY = "Máy chủ chưa được cấu hình để tra Google."
 MSG_SERVER_CAP = "Máy chủ đã tra Google đủ số lượt cho phép trong 1 giờ. Thử lại sau {retry} giây."
-MSG_USER_CAP = "Bạn đã tra Google đủ {n} lượt trong 1 giờ. Thử lại sau {retry} giây."
+MSG_DAY_CAP = "Máy chủ đã tra Google đủ số lượt cho phép trong ngày. Thử lại sau {retry} giây."
+MSG_MONTH_CAP = "Máy chủ đã dùng hết lượt tra Google của tháng. Thử lại tháng sau."
+MSG_ACCOUNT_ERROR = "Không kiểm được số lượt tra Google còn lại của tháng. Thử lại sau."
+MSG_USER_CAP ="Bạn đã tra Google đủ {n} lượt trong 1 giờ. Thử lại sau {retry} giây."
 MSG_IP_CAP = "Gửi quá nhiều yêu cầu (tối đa {n} mỗi phút). Thử lại sau {retry} giây."
 MSG_BAD_BODY = "Yêu cầu tra Google không hợp lệ (cần JSON dạng {\"q\": \"…\"})."
 MSG_SERVER_ERROR = "Lỗi máy chủ khi tra Google, thử lại sau."

@@ -118,7 +118,7 @@ async def read_tra_google_q(request: Request) -> str:
             raise tra_google.QueryError(tra_google.MSG_BAD_BODY)
     try:
         data = json.loads(bytes(buf).decode("utf-8"))
-    except (ValueError, UnicodeDecodeError):
+    except (ValueError, UnicodeDecodeError, RecursionError):  # RecursionError: JSON lồng quá sâu ("[[[[…")
         raise tra_google.QueryError(tra_google.MSG_BAD_BODY) from None
     if not isinstance(data, dict):
         raise tra_google.QueryError(tra_google.MSG_BAD_BODY)
@@ -131,7 +131,8 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     verifier: bộ kiểm token (test truyền bản có hàm tải giả); None = tự tạo khi AUTH_MODE=supabase.
     catalog: chỉ mục danh mục có .search(items, k) (test truyền); None = nạp từ CATALOG_PATH lúc khởi động (nếu có).
     tra_google_fetch: hàm (url, timeout) -> (mã, bytes) thay cho urllib (test truyền SerpApi giả); None = urllib thật.
-    tra_google_clock: đồng hồ (giây, đơn điệu) cho bộ nhớ đệm + trần giờ của /tra-google (test truyền đồng hồ giả)."""
+    tra_google_clock: đồng hồ (giây) cho bộ nhớ đệm + trần giờ / ngày / tháng của /tra-google (test truyền đồng hồ
+    giả); None = time.monotonic cho bộ nhớ đệm / trần giờ / giữ account, time.time cho trần ngày UTC."""
     settings = settings or load_settings()
     auth.check_startup(settings)  # supabase thiếu / sai biến, giá trị lạ -> ném lỗi, không khởi động
     setup_logging()
@@ -173,6 +174,9 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     app.state.tg_server_limiter = tra_google.HourLimiter(settings.tra_google_per_hour, 1, tg_clock)
     app.state.tg_user_limiter = tra_google.HourLimiter(settings.tra_google_user_per_hour, settings.rate_limit_max_users,
                                                        tg_clock)
+    # vòng 2: trần ngày UTC cả máy chủ + trần tháng qua account.json của SerpApi (đều trong RAM)
+    app.state.tg_day_limiter = tra_google.UtcDayLimiter(settings.tra_google_per_day, tra_google_clock or time.time)
+    app.state.tg_month_guard = tra_google.MonthGuard(settings.tra_google_month_cap, tra_google.ACCOUNT_TTL_S, tg_clock)
 
     app.add_middleware(
         CORSMiddleware,
@@ -297,8 +301,9 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     @app.post("/tra-google")
     async def tra_google_route(request: Request):
         """Tra Google qua SerpApi (đợt ocr-kwe-gg). Thứ tự: giới hạn IP -> kiểm token (như /ocr) -> đọc q -> trần mỗi
-        người (chỉ XEM) -> bộ nhớ đệm (trúng thì trả, không tính lượt) -> thiếu khóa? -> trần cả máy chủ (ghi lượt) ->
-        ghi lượt mỗi người -> gọi SerpApi trong threadpool. Mọi lỗi bắt TẠI ĐÂY (có header CORS); log không có q / URL /
+        người (chỉ XEM) -> bộ nhớ đệm (trúng thì trả, không tính lượt) -> thiếu khóa? -> trần giờ cả máy chủ -> trần
+        ngày UTC -> trần tháng (account.json, giữ 10 phút; lỗi -> 503) (3 trần đều chỉ XEM) -> ghi lượt 3 trần + mỗi
+        người -> gọi SerpApi trong threadpool. Mọi lỗi bắt TẠI ĐÂY (có header CORS); log không có q / URL /
         khóa / câu lỗi gốc, chỉ tên lỗi."""
         st: Settings = request.app.state.settings
         try:
@@ -332,10 +337,34 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
             if not st.serpapi_key:
                 log.warning("tra-google: thiếu SERPAPI_KEY")
                 return tg_error(503, tra_google.MSG_NO_KEY)
-            ok, retry = request.app.state.tg_server_limiter.check("*")
+            # các trần cả máy chủ: CHỈ XEM trước (giờ -> ngày -> tháng), cho qua hết mới ghi lượt, để trần này chặn
+            # thì không tiêu lượt của trần khác
+            slim: tra_google.HourLimiter = request.app.state.tg_server_limiter
+            ok, retry = slim.check("*", record=False)
             if not ok:
                 log.warning("tra-google: chạm trần cả máy chủ")
                 return tg_error(429, tra_google.MSG_SERVER_CAP.format(retry=retry), {"Retry-After": str(retry)})
+            dlim: tra_google.UtcDayLimiter = request.app.state.tg_day_limiter
+            ok, retry = dlim.check(record=False)
+            if not ok:
+                log.warning("tra-google: chạm trần ngày")
+                return tg_error(429, tra_google.MSG_DAY_CAP.format(retry=retry), {"Retry-After": str(retry)})
+            month: tra_google.MonthGuard = request.app.state.tg_month_guard
+            if month.needs_refresh():
+                try:
+                    usage = await run_in_threadpool(tra_google.read_account_usage, st.serpapi_key,
+                                                    request.app.state.tra_google_fetch)
+                except tra_google.AccountError:
+                    # không biết đã dùng bao nhiêu lượt trong tháng -> coi như hết, KHÔNG gọi tìm kiếm
+                    log.warning("tra-google: account lỗi")
+                    return tg_error(503, tra_google.MSG_ACCOUNT_ERROR)
+                month.set_usage(usage)
+            if not month.allowed():
+                log.warning("tra-google: chạm trần tháng")
+                return tg_error(429, tra_google.MSG_MONTH_CAP)
+            slim.check("*", record=True)
+            dlim.check(record=True)
+            month.record()
             ulim.check(user_key, record=True)
             log.info("tra-google: serpapi gọi")
             try:

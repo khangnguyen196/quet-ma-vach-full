@@ -690,7 +690,10 @@ def test_auth_supabase_co_token_dung_qua_va_dem_theo_nguoi():
 def test_khoa_va_q_khong_co_trong_log_va_phan_hoi(caplog):
     caplog.set_level(logging.DEBUG)
     texts = []
-    app = make_tg_app(FakeSerp())
+    # ảnh nhỏ hợp lệ có thể ở máy serpapi.com (vòng 2): test này dùng ảnh gstatic để "serpapi.com" trong phản hồi chỉ
+    # có thể là URL gọi SerpApi bị lộ
+    gs = serp_body([organic(i, thumbnail=f"https://t{i}.gstatic.com/a.jpg") for i in range(3)])
+    app = make_tg_app(FakeSerp((200, gs)))
     texts.append(post(app, {"q": Q_RIENG}).text)
     texts.append(post(app, {"q": Q_RIENG}).text)  # trúng bộ nhớ đệm
     for reply in [(401, b""), (429, b""), (500, b""), TimeoutError("het gio " + KEY + " " + Q_RIENG),

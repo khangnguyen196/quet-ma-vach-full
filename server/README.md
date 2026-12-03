@@ -87,6 +87,8 @@ Thử nhanh: `curl.exe -F "image=@D:\quet-ma-vach-full\test-ocr\photos\893457226
 | `TRA_GOOGLE_PER_HOUR` | 30 | lượt gọi SerpApi THẬT của cả máy chủ trong 1 giờ (cửa sổ trượt, RAM); trúng bộ nhớ đệm không tính. Số nguyên ≥ 1, sai -> từ chối khởi động (câu lỗi chỉ nêu tên biến) |
 | `TRA_GOOGLE_USER_PER_HOUR` | 10 | lượt tra (không trúng bộ nhớ đệm) mỗi người dùng trong 1 giờ; `AUTH_MODE=off` thì đếm theo IP. Số nguyên ≥ 1 |
 | `TRA_GOOGLE_CACHE_DAYS` | 7 | số ngày giữ kết quả trong bộ nhớ đệm RAM (tối đa 500 câu). Số nguyên ≥ 1 |
+| `TRA_GOOGLE_PER_DAY` | 6 | lượt gọi SerpApi THẬT của cả máy chủ trong 1 ngày UTC (RAM; lượt lỗi vẫn tính). Số nguyên ≥ 1 |
+| `TRA_GOOGLE_MONTH_CAP` | 200 | trần tháng (80% của 250 lượt miễn phí): `this_month_usage` của account API SerpApi + lượt đã gọi từ lúc đọc ≥ số này -> 429. Số nguyên ≥ 1 |
 | `PORT` | 8080 | cổng máy chủ nghe TRONG Docker (`CMD` của Dockerfile đọc `${PORT:-8080}`, `HEALTHCHECK` cũng đọc). `chay-thu.ps1` không đọc biến này (dùng tham số `-Port`, mặc định 8765) |
 
 ## API
@@ -189,28 +191,43 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
 - Gọi `https://serpapi.com/search.json` bằng `urllib` (thư viện chuẩn), `engine=google`, `gl=vn`, `hl=vi`, `num=10`,
   `api_key` = `SERPAPI_KEY`, hết giờ 15 giây, chạy trong threadpool (không chặn `/ocr` / `/health`).
 - `ket_qua`: tối đa 10 mục từ `organic_results`, giữ thứ tự Google. `link` chỉ `http(s)://` (mục có link khác bị bỏ);
-  `anh_nho` chỉ `https://…` hoặc `data:image/(png|jpeg|webp|gif);base64,…` ≤ 50 KB, sai -> `""`; `nguon` = `source` của
+  `anh_nho` chỉ `https://` có tên máy đúng `serpapi.com` hoặc kết thúc bằng `.gstatic.com` (so tên máy sau khi tách URL),
+  hoặc `data:image/(png|jpeg|webp|gif);base64,…` ≤ 8 KB, sai -> `""`; `nguon` = `source` của
   SerpApi, thiếu thì tên miền của link (bỏ `www.`); `tieu_de` ≤ 300, `mo_ta` ≤ 1.000 ký tự. `cache: true` = lấy từ bộ nhớ đệm.
+- **Google không có kết quả** (vòng 2): theo https://serpapi.com/api-status-and-error-codes, SerpApi trả HTTP 200,
+  `search_metadata.status` = `"Success"` và `error` = `"Google hasn't returned any results for this query."`, không có
+  `organic_results` -> máy chủ trả `{"ket_qua": [], "cache": false}` và LƯU vào bộ nhớ đệm (lần sau cùng `q` không gọi
+  SerpApi). JSON lạ khác vẫn 502. Không gọi theo chuyển hướng: SerpApi trả 3xx -> 502.
 - **Thứ tự kiểm**: giới hạn IP (`RATE_LIMIT_PER_MIN`, dùng CHUNG bộ đếm với `/ocr`) -> kiểm token như `/ocr`
   (`AUTH_MODE=supabase`: thiếu / sai token -> 401) -> đọc `q` -> trần mỗi người `TRA_GOOGLE_USER_PER_HOUR` (chỉ xem) ->
-  **bộ nhớ đệm** (trúng thì trả luôn, không tính lượt nào) -> thiếu `SERPAPI_KEY` -> 503 -> trần cả máy chủ
-  `TRA_GOOGLE_PER_HOUR` (ghi lượt) -> ghi lượt mỗi người -> gọi SerpApi. Lượt gọi SerpApi lỗi vẫn tính vào 2 trần.
-- **Bộ nhớ đệm, 2 trần giờ đều trong RAM**: tối đa 500 câu, giữ `TRA_GOOGLE_CACHE_DAYS` ngày; máy chủ ngủ (scale về 0) /
-  khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt về 0). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu
-  cùng `q` tới cùng lúc khi chưa có trong bộ nhớ đệm có thể gọi SerpApi 2 lần.
+  **bộ nhớ đệm** (trúng thì trả luôn, không tính lượt nào) -> thiếu `SERPAPI_KEY` -> 503 -> trần giờ cả máy chủ
+  `TRA_GOOGLE_PER_HOUR` -> trần ngày UTC `TRA_GOOGLE_PER_DAY` -> trần tháng `TRA_GOOGLE_MONTH_CAP` (3 trần cả máy chủ
+  chỉ XEM, trần nào chặn thì không tiêu lượt của trần khác) -> ghi lượt 3 trần + mỗi người -> gọi SerpApi. Lượt gọi
+  SerpApi lỗi vẫn tính vào mọi trần.
+- **Trần tháng** (vòng 2): trang chính thức https://serpapi.com/account-api ghi "Account API is free of charge, and using
+  it will not be counted toward your monthly quota." Vì vậy trước lượt gọi thật, máy chủ đọc
+  `https://serpapi.com/account.json?api_key=…` (cùng hàm gọi urllib, không theo chuyển hướng), lấy `this_month_usage`,
+  giữ 10 phút trong RAM và cộng thêm số lượt đã gọi từ lúc đọc; `this_month_usage` + lượt cộng thêm ≥
+  `TRA_GOOGLE_MONTH_CAP` -> 429 "đã dùng hết lượt tra Google của tháng" (không có `Retry-After`). Đọc account lỗi (mạng,
+  mã HTTP khác 200, JSON lạ, thiếu / sai `this_month_usage`) -> 503, KHÔNG gọi tìm kiếm (không biết thì coi như hết).
+- **Bộ nhớ đệm, trần giờ / ngày, số đọc account đều trong RAM**: tối đa 500 câu, giữ `TRA_GOOGLE_CACHE_DAYS` ngày; máy
+  chủ ngủ (scale về 0) / khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt giờ / ngày về 0; trần tháng vẫn đúng vì đọc
+  lại account). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu cùng `q` tới cùng lúc khi chưa có trong bộ
+  nhớ đệm có thể gọi SerpApi 2 lần.
 - Lỗi trả `{ "loi": "<câu tiếng Việt>" }` (khác `/ocr` dùng `error`), có CORS, máy chủ không sập:
 
 | Mã | Khi nào |
 |---|---|
-| 400 | `q` sai / thiếu, thân không phải JSON object, thân > 4 KB |
+| 400 | `q` sai / thiếu, thân không phải JSON object, thân lồng quá sâu, thân > 4 KB |
 | 401 | (`AUTH_MODE=supabase`) thiếu / sai token |
-| 429 | quá giới hạn IP / phút, quá `TRA_GOOGLE_USER_PER_HOUR`, hoặc quá `TRA_GOOGLE_PER_HOUR` của cả máy chủ; có `Retry-After` |
+| 429 | quá giới hạn IP / phút, quá `TRA_GOOGLE_USER_PER_HOUR`, `TRA_GOOGLE_PER_HOUR` hoặc `TRA_GOOGLE_PER_DAY` của cả máy chủ (có `Retry-After`); hết trần tháng `TRA_GOOGLE_MONTH_CAP` (không có `Retry-After`) |
 | 500 | lỗi lạ trong máy chủ (log chỉ tên lỗi) |
-| 502 | SerpApi trả 401 / 403 (khóa bị từ chối), 5xx / mã lạ, lỗi mạng, JSON lạ, thiếu `organic_results` (kể cả khi Google không có kết quả nào) |
-| 503 | thiếu `SERPAPI_KEY`; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 15 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token |
+| 502 | SerpApi trả 401 / 403 (khóa bị từ chối), 3xx / 5xx / mã lạ, lỗi mạng, JSON lạ (thiếu `organic_results` mà không phải trường hợp "Google không có kết quả") |
+| 503 | thiếu `SERPAPI_KEY`; đọc account.json lỗi; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 15 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token |
 
 - **Log**: chỉ dòng chung `POST /tra-google <mã> …` (đường dẫn, không query) + `tra-google: serpapi gọi` /
-  `tra-google: cache trúng` / `tra-google: serpapi lỗi <loại>` / `tra-google: lỗi máy chủ <tên lỗi>`. KHÔNG ghi `q`, URL,
+  `tra-google: cache trúng` / `tra-google: serpapi lỗi <loại>` / `tra-google: lỗi máy chủ <tên lỗi>` /
+  `tra-google: chạm trần ngày` / `tra-google: chạm trần tháng` / `tra-google: account lỗi`. KHÔNG ghi `q`, URL,
   khóa, câu lỗi của urllib / SerpApi. Đếm lượt SerpApi thật = đếm dòng `serpapi gọi`. Phản hồi không bao giờ chứa khóa.
 - Test: `tests/test_tra_google.py` (SerpApi GIẢ, đồng hồ giả, không mạng).
 

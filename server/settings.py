@@ -192,7 +192,7 @@ class Settings:
     max_pixels: int = 50_000_000    # trần số điểm ảnh (rộng × cao) trước khi giải mã (đo RAM ảnh lớn: server/README.md)
     # trần riêng cho JPEG progressive (libjpeg giữ hệ số DCT cả ảnh lúc giải mã: CMYK progressive 50 MP ~936 MB riêng)
     max_pixels_progressive: int = 40_000_000
-    rate_limit_per_min: int = 20    # lượt /ocr mỗi IP trong 60 giây
+    rate_limit_per_min: int = 20    # lượt /ocr và /tra-google mỗi IP trong 60 giây (chung 1 bộ đếm)
     rate_limit_max_ips: int = 10_000  # số IP tối đa giữ trong RAM
     max_concurrent: int = 1         # số ảnh OCR cùng lúc
     queue_max: int = 4              # số yêu cầu chờ tối đa (ngoài ảnh đang chạy)
@@ -215,6 +215,10 @@ class Settings:
     tra_google_per_hour: int = 30       # lượt gọi SerpApi THẬT của cả máy chủ trong 1 giờ (trúng bộ nhớ đệm không tính)
     tra_google_user_per_hour: int = 10  # lượt tra (không trúng bộ nhớ đệm) mỗi người dùng trong 1 giờ
     tra_google_cache_days: int = 7      # số ngày giữ kết quả trong bộ nhớ đệm RAM (tối đa 500 câu; mất khi máy chủ ngủ)
+    # lượt gọi SerpApi THẬT của cả máy chủ trong 1 NGÀY UTC (RAM, mất khi máy chủ ngủ / khởi động lại; lượt lỗi vẫn tính)
+    tra_google_per_day: int = 6
+    # trần tháng: this_month_usage (account API của SerpApi, miễn phí) + lượt đã gọi từ lúc đọc ≥ số này -> 429
+    tra_google_month_cap: int = 200
 
     @property
     def max_body(self) -> int:
@@ -260,4 +264,6 @@ def load_settings(env=None) -> Settings:
         tra_google_per_hour=_pos_int_named(env, "TRA_GOOGLE_PER_HOUR", 30),
         tra_google_user_per_hour=_pos_int_named(env, "TRA_GOOGLE_USER_PER_HOUR", 10),
         tra_google_cache_days=_pos_int_named(env, "TRA_GOOGLE_CACHE_DAYS", 7),
+        tra_google_per_day=_pos_int_named(env, "TRA_GOOGLE_PER_DAY", 6),
+        tra_google_month_cap=_pos_int_named(env, "TRA_GOOGLE_MONTH_CAP", 200),
     )
