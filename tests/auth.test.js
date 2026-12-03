@@ -140,6 +140,51 @@ describe("secretEnvNames(env) (vite.config.js chặn build)", () => {
       auth.authConfig({ VITE_SUPABASE_URL: URL_OK, VITE_SUPABASE_PUBLISHABLE_KEY: "sb_publishable_x" })
     );
   });
+
+  // Đợt ocr-kwe-gg vòng 5: giá trị rỗng / undefined vẫn chặn theo tên, không ném.
+  test("VITE_SERPAPI_KEY rỗng / undefined → [tên biến], không ném", () => {
+    assert.deepEqual(auth.secretEnvNames({ VITE_SERPAPI_KEY: "" }), ["VITE_SERPAPI_KEY"]);
+    assert.deepEqual(auth.secretEnvNames({ VITE_SERPAPI_KEY: undefined }), ["VITE_SERPAPI_KEY"]);
+  });
+});
+
+// Đợt ocr-kwe-gg vòng 5: câu lỗi của plugin chặn khóa (vite.config.js) tách 2 loại; chỉ nhận TÊN biến nên không bao giờ
+// chứa giá trị.
+describe("secretEnvMessage(names) (câu lỗi plugin chặn khóa)", () => {
+  const GOOGLE = "là khóa dịch vụ tìm Google, chỉ để ở máy chủ (server/.env hoặc secret Azure); bỏ biến này khỏi VITE_*.";
+  const SUPA = "đang chứa khóa BÍ MẬT của Supabase";
+
+  test("tên khóa dịch vụ tìm Google → câu Google, không nhắc Supabase", () => {
+    const m = auth.secretEnvMessage(["VITE_SERPAPI_KEY"]);
+    assert.equal(m, "Biến VITE_SERPAPI_KEY " + GOOGLE);
+    assert.ok(!m.includes("Supabase"));
+  });
+
+  test("tên khác → câu Supabase cũ, không nhắc Google", () => {
+    const m = auth.secretEnvMessage(["VITE_SUPABASE_PUBLISHABLE_KEY"]);
+    assert.equal(m, "Biến VITE_SUPABASE_PUBLISHABLE_KEY " + SUPA + " (sb_secret_… hoặc service_role). "
+      + "Chỉ dùng publishable key. Đổi khóa bí mật này trên Supabase rồi sửa biến.");
+    assert.ok(!m.includes("Google"));
+  });
+
+  test("cả hai loại → nêu cả hai, mỗi tên đúng loại", () => {
+    const m = auth.secretEnvMessage(["VITE_A_KEY", "VITE_B_SERP_API", "VITE_SERPAPI_KEY"]);
+    assert.ok(m.includes("Biến VITE_B_SERP_API, VITE_SERPAPI_KEY " + GOOGLE), m);
+    assert.ok(m.includes("Biến VITE_A_KEY " + SUPA), m);
+  });
+
+  test("câu không chứa giá trị: nối với secretEnvNames, giá trị không lọt", () => {
+    const env = { VITE_SERPAPI_KEY: "thu-gia-123", VITE_X: "sb_secret_GIA_DE_THU" };
+    const m = auth.secretEnvMessage(auth.secretEnvNames(env));
+    assert.ok(m.includes("VITE_SERPAPI_KEY") && m.includes("VITE_X"));
+    assert.ok(!m.includes("thu-gia-123") && !m.includes("sb_secret_GIA"));
+  });
+
+  test("rỗng / sai dạng → chuỗi rỗng, không ném", () => {
+    assert.equal(auth.secretEnvMessage([]), "");
+    assert.equal(auth.secretEnvMessage(undefined), "");
+    assert.equal(auth.secretEnvMessage("VITE_SERPAPI_KEY"), "");
+  });
 });
 
 /** JWT giả (chữ ký rác): chỉ để kiểm phần payload. */
