@@ -10,7 +10,8 @@
   num=10, hết giờ 15 giây; hàm gọi mạng (fetch) truyền vào được để test. Lỗi -> SerpApiError(kind), không kèm câu lỗi
   gốc (câu lỗi của urllib có thể chứa URL có khóa).
 - parse_results / parse_detail: organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}; parse_detail
-  thêm cờ cacheable ([] chỉ lưu khi chắc chắn Google không có kết quả) + số ảnh nhỏ bị bỏ (vòng 3).
+  thêm cờ cacheable ([] chỉ lưu khi chắc chắn Google không có kết quả, mọi đường dẫn tới [] (vòng 4)) + số ảnh nhỏ
+  bị bỏ (vòng 3).
 
 Không ghi log ở đây. Không bao giờ đưa khóa / URL / q vào câu lỗi.
 """
@@ -44,7 +45,7 @@ ACCOUNT_TTL_S = 600                   # giữ kết quả account.json 10 phút 
 # Google không có kết quả: SerpApi trả search_metadata.status "Success" + error "Google hasn't returned any results for
 # this query." và search_information.organic_results_state "Fully empty" (https://serpapi.com/api-status-and-error-codes:
 # "Status: Success with empty organic results in Google Search API").
-NO_RESULTS_PHRASE = "hasn't returned any results"
+NO_RESULTS_PHRASE = "hasn't returned any results"  # so với error đã hạ chữ thường (vòng 4)
 NO_RESULTS_STATE = "fully empty"      # so chữ thường (tài liệu viết cả "Fully empty" lẫn "Fully Empty")
 MAX_URL_LEN = 2048
 MAX_TITLE_LEN = 300
@@ -390,31 +391,35 @@ def parse_results(data) -> list:
     return parse_detail(data).results
 
 
+def _surely_empty(data: dict) -> tuple:
+    """(status, has_phrase, sure): sure = Google CHẮC CHẮN không có kết quả = search_metadata.status == "Success" VÀ
+    (error chứa NO_RESULTS_PHRASE sau khi hạ chữ thường HOẶC organic_results_state hạ chữ thường == "fully empty")."""
+    meta = data.get("search_metadata")
+    status = meta.get("status") if isinstance(meta, dict) else None
+    error = data.get("error")
+    has_phrase = isinstance(error, str) and NO_RESULTS_PHRASE in error.lower()
+    info = data.get("search_information")
+    state = info.get("organic_results_state") if isinstance(info, dict) else None
+    fully_empty = isinstance(state, str) and state.strip().lower() == NO_RESULTS_STATE
+    return status, has_phrase, status == "Success" and (has_phrase or fully_empty)
+
+
 def parse_detail(data) -> Parsed:
     """organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}. Mục không phải dict / link không phải
     http(s) bị bỏ.
-    Không có organic_results (vòng 3):
-    - search_metadata.status == "Success" và (error chứa "…hasn't returned any results…" HOẶC
-      search_information.organic_results_state là "Fully empty") -> [] và ĐƯỢC lưu bộ nhớ đệm (Google chắc chắn không
-      có kết quả);
-    - "Success" mà không có 2 dấu hiệu trên, hoặc không có status mà error là câu trên -> [] nhưng KHÔNG lưu (lần sau
-      cùng câu gọi lại);
-    - còn lại (status khác, JSON lạ) -> SerpApiError("bad_json").
+    Kết quả CUỐI rỗng, mọi đường (không có khóa organic_results, danh sách rỗng, hoặc mọi mục bị lọc; vòng 4):
+    -> [] và CHỈ lưu bộ nhớ đệm khi Google chắc chắn không có kết quả: search_metadata.status == "Success" VÀ (error
+    chứa "…hasn't returned any results…" HOẶC search_information.organic_results_state là "fully empty"; cả 2 so chữ
+    thường). Còn lại [] KHÔNG lưu (lần sau cùng câu gọi lại).
+    Không có khóa organic_results mà cũng không phải "Success" / không có status kèm câu trên (status khác, JSON lạ)
+    -> SerpApiError("bad_json"). Có ≥ 1 mục: lưu như cũ.
     organic_results không phải danh sách / data không phải JSON object -> SerpApiError("bad_json")."""
     if not isinstance(data, dict):
         raise SerpApiError("bad_json")
+    status, has_phrase, sure = _surely_empty(data)
     if "organic_results" not in data:
-        meta = data.get("search_metadata")
-        status = meta.get("status") if isinstance(meta, dict) else None
-        error = data.get("error")
-        has_phrase = isinstance(error, str) and NO_RESULTS_PHRASE in error
-        info = data.get("search_information")
-        state = info.get("organic_results_state") if isinstance(info, dict) else None
-        fully_empty = isinstance(state, str) and state.strip().lower() == NO_RESULTS_STATE
-        if status == "Success":
-            return Parsed([], has_phrase or fully_empty)
-        if status is None and has_phrase:
-            return Parsed([], False)
+        if status == "Success" or (status is None and has_phrase):
+            return Parsed([], sure)
         raise SerpApiError("bad_json")
     if not isinstance(data["organic_results"], list):
         raise SerpApiError("bad_json")
@@ -441,7 +446,7 @@ def parse_detail(data) -> Parsed:
             "anh_nho": thumb,
             "nguon": _text(r.get("source"), MAX_SOURCE_LEN) or host_of(link)[:MAX_SOURCE_LEN],
         })
-    return Parsed(out, True, dropped, total)
+    return Parsed(out, bool(out) or sure, dropped, total)
 
 
 # ---------------- câu lỗi cho người dùng ----------------
