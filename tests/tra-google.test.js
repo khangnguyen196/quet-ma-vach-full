@@ -360,6 +360,7 @@ describe("render: khung Tra Google (mọi dữ liệu qua esc())", () => {
 // Luật đọc nguồn (vòng 3): src/*.js + index.html CẤM api_key, SERPAPI_KEY, "search.json", "account.json"; chữ "serpapi"
 // (không phân biệt hoa thường, tính cả comment) chỉ được xuất hiện ĐÚNG MỘT lần, ở dòng khai báo hằng số tên máy ảnh
 // nhỏ trong src/tra-google.js (vd: const THUMB_HOST = "serpapi.com";).
+// src/auth.js cố ý dùng regex /serp_?api/i (SERVER_ONLY_NAME_RE) để CHẶN khóa lọt vào biến VITE_*, không phải gọi dịch vụ.
 const SOURCE_FORBIDDEN = [/api_key/i, /SERPAPI_KEY/, /search\.json/i, /account\.json/i];
 const THUMB_HOST_DECL_RE = /^\s*(?:export\s+)?const\s+[A-Z][A-Z0-9_]*\s*=\s*["']serpapi\.com["'];?\s*(?:\/\/.*)?$/;
 

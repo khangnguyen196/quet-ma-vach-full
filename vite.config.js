@@ -3,7 +3,7 @@ import basicSsl from "@vitejs/plugin-basic-ssl";
 import fs from "node:fs";
 import path from "node:path";
 import { buildServiceWorker, precacheList, versionOf } from "./tools/sw-build.mjs";
-import { secretEnvNames } from "./src/auth.js";
+import { secretEnvMessage, secretEnvNames } from "./src/auth.js";
 
 /** Mọi file trong thư mục public/ (đường dẫn dạng "icons/icon-192.png"), đọc thẳng từ đĩa. */
 function listPublicFiles(dir, prefix = "") {
@@ -51,10 +51,8 @@ function blockSecretKeysPlugin() {
     name: "qmv-chan-khoa-bi-mat",
     configResolved(config) {
       const bad = secretEnvNames(config.env);
-      if (bad.length) {
-        throw new Error("Biến " + bad.join(", ") + " đang chứa khóa BÍ MẬT của Supabase (sb_secret_… hoặc service_role). "
-          + "Chỉ dùng publishable key. Đổi khóa bí mật này trên Supabase rồi sửa biến.");
-      }
+      // Câu lỗi tách 2 loại (Supabase / khóa dịch vụ tìm Google), chỉ có tên biến (secretEnvMessage của src/auth.js).
+      if (bad.length) throw new Error(secretEnvMessage(bad));
     }
   };
 }

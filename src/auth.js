@@ -61,6 +61,30 @@ export function secretEnvNames(env) {
 }
 
 /**
+ * Câu lỗi của plugin chặn khóa (vite.config.js) từ danh sách TÊN biến của secretEnvNames (đợt ocr-kwe-gg vòng 5).
+ * Tách 2 loại theo tên: tên khớp SERVER_ONLY_NAME_RE → khóa dịch vụ tìm Google (chỉ để ở máy chủ); tên khác → khóa bí
+ * mật Supabase (câu cũ). Có cả hai thì nêu cả hai. Chỉ nhận tên nên câu không bao giờ chứa giá trị.
+ * Rỗng / không phải mảng → "".
+ * Ví dụ: secretEnvMessage(["VITE_X_KEY"]) → "Biến VITE_X_KEY đang chứa khóa BÍ MẬT của Supabase (…). …"
+ */
+export function secretEnvMessage(names) {
+  if (!Array.isArray(names)) return "";
+  const list = names.filter((n) => typeof n === "string" && n);
+  const google = list.filter((n) => SERVER_ONLY_NAME_RE.test(n));
+  const supa = list.filter((n) => !SERVER_ONLY_NAME_RE.test(n));
+  const parts = [];
+  if (supa.length) {
+    parts.push("Biến " + supa.join(", ") + " đang chứa khóa BÍ MẬT của Supabase (sb_secret_… hoặc service_role). "
+      + "Chỉ dùng publishable key. Đổi khóa bí mật này trên Supabase rồi sửa biến.");
+  }
+  if (google.length) {
+    parts.push("Biến " + google.join(", ") + " là khóa dịch vụ tìm Google, chỉ để ở máy chủ "
+      + "(server/.env hoặc secret Azure); bỏ biến này khỏi VITE_*.");
+  }
+  return parts.join(" ");
+}
+
+/**
  * Đọc cấu hình từ biến môi trường của Vite.
  * env: object kiểu import.meta.env. Trả { url, key } khi đủ VITE_SUPABASE_URL (https) + VITE_SUPABASE_PUBLISHABLE_KEY,
  * thiếu / rỗng / không phải https thì null (app ẩn khối tài khoản, không tải thư viện).
