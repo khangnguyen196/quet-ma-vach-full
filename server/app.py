@@ -178,6 +178,8 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     # vòng 2: trần ngày UTC cả máy chủ + trần tháng qua account.json của SerpApi (đều trong RAM)
     app.state.tg_day_limiter = tra_google.UtcDayLimiter(settings.tra_google_per_day, tra_google_clock or time.time)
     app.state.tg_month_guard = tra_google.MonthGuard(settings.tra_google_month_cap, tra_google.ACCOUNT_TTL_S, tg_clock)
+    # vòng 3: chỉ MỘT yêu cầu đọc account.json một lúc (yêu cầu khác chờ rồi dùng số vừa đọc)
+    app.state.tg_account_lock = asyncio.Lock()
 
     app.add_middleware(
         CORSMiddleware,
@@ -303,9 +305,10 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     async def tra_google_route(request: Request):
         """Tra Google qua SerpApi (đợt ocr-kwe-gg). Thứ tự: giới hạn IP -> kiểm token (như /ocr) -> đọc q -> trần mỗi
         người (chỉ XEM) -> bộ nhớ đệm (trúng thì trả, không tính lượt) -> thiếu khóa? -> trần giờ cả máy chủ -> trần
-        ngày UTC -> trần tháng (account.json, giữ 10 phút; lỗi -> 503) (3 trần đều chỉ XEM) -> ghi lượt 3 trần + mỗi
-        người -> gọi SerpApi trong threadpool. Mọi lỗi bắt TẠI ĐÂY (có header CORS); log không có q / URL /
-        khóa / câu lỗi gốc, chỉ tên lỗi."""
+        ngày UTC (chỉ XEM) -> đọc account.json nếu hết hạn giữ 10 phút (khóa: 1 yêu cầu đọc một lúc; lỗi -> 503) ->
+        XEM LẠI 4 trần người / giờ / ngày / tháng rồi ghi lượt cả 4 ngay (không await ở giữa, vòng 3) -> gọi SerpApi
+        trong threadpool -> lưu bộ nhớ đệm (trừ [] chưa chắc chắn). Mọi lỗi bắt TẠI ĐÂY (có header CORS); log không
+        có q / URL / khóa / câu lỗi gốc, chỉ tên lỗi / số đếm."""
         st: Settings = request.app.state.settings
         try:
             ip_key = rate_key(client_ip(request, st.trust_proxy, st.proxy_count))
@@ -341,40 +344,77 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
             # các trần cả máy chủ: CHỈ XEM trước (giờ -> ngày -> tháng), cho qua hết mới ghi lượt, để trần này chặn
             # thì không tiêu lượt của trần khác
             slim: tra_google.HourLimiter = request.app.state.tg_server_limiter
+            dlim: tra_google.UtcDayLimiter = request.app.state.tg_day_limiter
+            month: tra_google.MonthGuard = request.app.state.tg_month_guard
+
+            def caps_blocked(with_user: bool):
+                """Xem (record=False) các trần theo thứ tự người -> giờ -> ngày -> tháng; bị chặn -> phản hồi lỗi
+                (cùng mã / ma / Retry-After), cho qua hết -> None. Không await."""
+                if with_user:
+                    ok_, retry_ = ulim.check(user_key, record=False)
+                    if not ok_:
+                        return tg_error(429, tra_google.MSG_USER_CAP.format(n=st.tra_google_user_per_hour, retry=retry_),
+                                        "user_cap", {"Retry-After": str(retry_)})
+                ok_, retry_ = slim.check("*", record=False)
+                if not ok_:
+                    log.warning("tra-google: chạm trần cả máy chủ")
+                    return tg_error(429, tra_google.MSG_SERVER_CAP.format(retry=retry_), "hour_cap",
+                                    {"Retry-After": str(retry_)})
+                ok_, retry_ = dlim.check(record=False)
+                if not ok_:
+                    log.warning("tra-google: chạm trần ngày")
+                    return tg_error(429, tra_google.MSG_DAY_CAP.format(retry=retry_), "day_cap",
+                                    {"Retry-After": str(retry_)})
+                if not month.allowed():
+                    log.warning("tra-google: chạm trần tháng")
+                    return tg_error(429, tra_google.MSG_MONTH_CAP, "month_cap")
+                return None
+
+            # xem trước giờ / ngày (chưa đọc account: trần tháng xem sau khi có số)
             ok, retry = slim.check("*", record=False)
             if not ok:
                 log.warning("tra-google: chạm trần cả máy chủ")
                 return tg_error(429, tra_google.MSG_SERVER_CAP.format(retry=retry), "hour_cap", {"Retry-After": str(retry)})
-            dlim: tra_google.UtcDayLimiter = request.app.state.tg_day_limiter
             ok, retry = dlim.check(record=False)
             if not ok:
                 log.warning("tra-google: chạm trần ngày")
                 return tg_error(429, tra_google.MSG_DAY_CAP.format(retry=retry), "day_cap", {"Retry-After": str(retry)})
-            month: tra_google.MonthGuard = request.app.state.tg_month_guard
             if month.needs_refresh():
-                try:
-                    usage = await run_in_threadpool(tra_google.read_account_usage, st.serpapi_key,
-                                                    request.app.state.tra_google_fetch)
-                except tra_google.AccountError:
-                    # không biết đã dùng bao nhiêu lượt trong tháng -> coi như hết, KHÔNG gọi tìm kiếm
-                    log.warning("tra-google: account lỗi")
-                    return tg_error(503, tra_google.MSG_ACCOUNT_ERROR, "account_error")
-                month.set_usage(usage)
-            if not month.allowed():
-                log.warning("tra-google: chạm trần tháng")
-                return tg_error(429, tra_google.MSG_MONTH_CAP, "month_cap")
+                # vòng 3: khóa để chỉ 1 yêu cầu đọc account.json; vào khóa kiểm lại (yêu cầu khác có thể vừa đọc xong)
+                async with request.app.state.tg_account_lock:
+                    if month.needs_refresh():
+                        snapshot = month.extra_snapshot()
+                        try:
+                            usage = await run_in_threadpool(tra_google.read_account_usage, st.serpapi_key,
+                                                            request.app.state.tra_google_fetch)
+                        except tra_google.AccountError:
+                            # không biết đã dùng bao nhiêu lượt trong tháng -> coi như hết, KHÔNG gọi tìm kiếm
+                            log.warning("tra-google: account lỗi")
+                            return tg_error(503, tra_google.MSG_ACCOUNT_ERROR, "account_error")
+                        month.set_usage(usage, since=snapshot)
+            # vòng 3: sau mọi await, XEM LẠI cả 4 trần rồi ghi lượt ngay; KHÔNG có await nào giữa xem lại và ghi
+            # (yêu cầu song song có thể đã ghi lượt trong lúc yêu cầu này chờ account.json)
+            blocked = caps_blocked(with_user=True)
+            if blocked is not None:
+                return blocked
             slim.check("*", record=True)
             dlim.check(record=True)
             month.record()
             ulim.check(user_key, record=True)
             log.info("tra-google: serpapi gọi")
             try:
-                results = await run_in_threadpool(tra_google.search, q, st.serpapi_key, request.app.state.tra_google_fetch)
+                parsed = await run_in_threadpool(tra_google.search_detail, q, st.serpapi_key,
+                                                 request.app.state.tra_google_fetch)
             except tra_google.SerpApiError as e:
                 status, message, retry_after, ma = tra_google.ERROR_REPLIES[e.kind]
                 log.warning("tra-google: serpapi lỗi %s", e.kind)
                 return tg_error(status, message, ma, {"Retry-After": str(retry_after)} if retry_after else None)
-            request.app.state.tg_cache.set(q, [dict(r) for r in results])
+            results = parsed.results
+            log.info("tra-google: bỏ %d/%d ảnh nhỏ", parsed.thumbs_dropped, parsed.thumbs_total)  # chỉ số, không URL
+            if parsed.cacheable:
+                request.app.state.tg_cache.set(q, [dict(r) for r in results])
+            else:
+                log.info("tra-google: không có organic (không lưu)")
             return {"ket_qua": results, "cache": False}
         except Exception as e:  # noqa: BLE001 - lỗi lạ (kể cả khi kiểm token): trả 500 NGAY để có header CORS.
             # Log chỉ tên lỗi: câu lỗi có thể chứa token / URL có khóa / q.

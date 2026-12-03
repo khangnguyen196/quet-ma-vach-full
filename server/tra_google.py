@@ -4,11 +4,13 @@
 - TtlCache: bộ nhớ đệm trong RAM (tối đa 500 mục, 7 ngày; đồng hồ truyền vào được). Mất khi máy chủ ngủ / khởi động lại.
 - HourLimiter: đếm lượt trong 3.600 giây gần nhất (cửa sổ trượt, RAM), cho trần cả máy chủ và trần mỗi người.
 - UtcDayLimiter: trần ngày UTC cả máy chủ (vòng 2). MonthGuard + read_account_usage: trần tháng qua account.json của
-  SerpApi (miễn phí, không tính lượt: https://serpapi.com/account-api), giữ 10 phút + cộng lượt đã gọi từ lúc đọc.
+  SerpApi (miễn phí, không tính lượt: https://serpapi.com/account-api), giữ 10 phút + cộng lượt đã gọi từ lúc đọc;
+  đọc account hết giờ 5 giây (ACCOUNT_TIMEOUT_S, vòng 3).
 - search: gọi SerpApi bằng urllib của thư viện chuẩn (KHÔNG dùng thư viện HTTP của requirements-dev: ảnh Docker không có), engine=google, gl=vn, hl=vi,
   num=10, hết giờ 15 giây; hàm gọi mạng (fetch) truyền vào được để test. Lỗi -> SerpApiError(kind), không kèm câu lỗi
   gốc (câu lỗi của urllib có thể chứa URL có khóa).
-- parse_results: organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}.
+- parse_results / parse_detail: organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}; parse_detail
+  thêm cờ cacheable ([] chỉ lưu khi chắc chắn Google không có kết quả) + số ảnh nhỏ bị bỏ (vòng 3).
 
 Không ghi log ở đây. Không bao giờ đưa khóa / URL / q vào câu lỗi.
 """
@@ -28,15 +30,22 @@ MAX_Q_LEN = 200
 MAX_RESULTS = 10
 SERPAPI_URL = "https://serpapi.com/search.json"
 SERPAPI_TIMEOUT_S = 15
+ACCOUNT_TIMEOUT_S = 5                 # đọc account.json (vòng 3): tối đa 5 giây, cả lượt máy chủ ~20 giây (5 + 15)
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # phản hồi SerpApi lớn hơn -> coi như dữ liệu lạ
 MAX_THUMB_DATA = 8 * 1024             # ảnh nhỏ dạng data: tối đa 8 KB (cả chuỗi)
-THUMB_HOST = "serpapi.com"            # ảnh nhỏ https chỉ từ máy serpapi.com hoặc máy kết thúc bằng .gstatic.com
+# Ảnh nhỏ https (vòng 3, hướng (b)): máy ĐÚNG serpapi.com và đường dẫn bắt đầu /searches/ (ảnh SerpApi lưu lại), hoặc
+# máy kết thúc bằng .gstatic.com. App (src/tra-google.js cleanItems) dùng cùng luật.
+THUMB_HOST = "serpapi.com"
+THUMB_PATH_PREFIX = "/searches/"
 THUMB_HOST_SUFFIX = ".gstatic.com"
+_DOT_SEGMENTS = {".", "..", "%2e", "%2e%2e", ".%2e", "%2e."}  # trình duyệt gộp các đoạn này -> đường khác /searches/
 SERPAPI_ACCOUNT_URL = "https://serpapi.com/account.json"
 ACCOUNT_TTL_S = 600                   # giữ kết quả account.json 10 phút trong RAM
 # Google không có kết quả: SerpApi trả search_metadata.status "Success" + error "Google hasn't returned any results for
-# this query." (https://serpapi.com/api-status-and-error-codes)
+# this query." và search_information.organic_results_state "Fully empty" (https://serpapi.com/api-status-and-error-codes:
+# "Status: Success with empty organic results in Google Search API").
 NO_RESULTS_PHRASE = "hasn't returned any results"
+NO_RESULTS_STATE = "fully empty"      # so chữ thường (tài liệu viết cả "Fully empty" lẫn "Fully Empty")
 MAX_URL_LEN = 2048
 MAX_TITLE_LEN = 300
 MAX_SNIPPET_LEN = 1000
@@ -178,7 +187,7 @@ class AccountError(Exception):
     """Không đọc được account.json của SerpApi (mạng, mã HTTP lạ, JSON lạ). KHÔNG chứa câu lỗi gốc."""
 
 
-def read_account_usage(api_key: str, fetch=None, timeout: float = SERPAPI_TIMEOUT_S) -> int:
+def read_account_usage(api_key: str, fetch=None, timeout: float = ACCOUNT_TIMEOUT_S) -> int:
     """GET account.json (miễn phí, không tính vào lượt tìm theo https://serpapi.com/account-api) -> this_month_usage
     (số nguyên ≥ 0). Mọi lỗi (kể cả lỗi lạ của hàm gọi) -> AccountError."""
     fetch = fetch or default_fetch
@@ -200,7 +209,11 @@ def read_account_usage(api_key: str, fetch=None, timeout: float = SERPAPI_TIMEOU
 
 class MonthGuard:
     """Trần tháng: this_month_usage đọc từ account.json, giữ ttl_s giây; cộng thêm số lượt đã gọi từ lúc đọc.
-    usage + thêm ≥ cap -> hết lượt. clock = đồng hồ đơn điệu (giây)."""
+    usage + thêm ≥ cap -> hết lượt. clock = đồng hồ đơn điệu (giây).
+
+    Vòng 3: app chụp extra_snapshot() lúc BẮT ĐẦU đọc account.json rồi set_usage(usage, since=snapshot): chỉ bỏ phần
+    cộng thêm đã có trước lúc đọc (account.json đã tính), giữ các lượt ghi trong lúc đang đọc. Lượt đang bay (đã ghi
+    trước lúc đọc nhưng SerpApi chưa kịp đếm) có thể bị đếm thiếu tối đa vài lượt: đã chặn bởi trần ngày."""
 
     def __init__(self, cap: int, ttl_s: float = ACCOUNT_TTL_S, clock=time.monotonic):
         self.cap = cap
@@ -213,10 +226,15 @@ class MonthGuard:
     def needs_refresh(self) -> bool:
         return self._read_at is None or self.clock() - self._read_at >= self.ttl_s
 
-    def set_usage(self, usage: int) -> None:
+    def extra_snapshot(self) -> int:
+        """Số lượt cộng thêm lúc bắt đầu đọc account.json (truyền lại cho set_usage(since=…))."""
+        return self._extra
+
+    def set_usage(self, usage: int, since: int | None = None) -> None:
+        """since = extra_snapshot() lúc bắt đầu đọc: giữ phần ghi trong lúc đọc. None = bỏ hết phần cộng thêm."""
         self._read_at = self.clock()
         self._usage = usage
-        self._extra = 0
+        self._extra = 0 if since is None else max(0, self._extra - since)
 
     def allowed(self) -> bool:
         return self._usage + self._extra < self.cap
@@ -266,8 +284,13 @@ def build_url(q: str, api_key: str) -> str:
 
 
 def search(q: str, api_key: str, fetch=None, timeout: float = SERPAPI_TIMEOUT_S) -> list:
-    """q đã chuẩn hóa -> danh sách kết quả (parse_results). Chạy đồng bộ: app gọi trong threadpool.
-    Lỗi -> SerpApiError(kind); lỗi lạ khác (không phải mạng) ném tiếp để app bắt."""
+    """q đã chuẩn hóa -> danh sách kết quả (parse_results). Lỗi như search_detail."""
+    return search_detail(q, api_key, fetch, timeout).results
+
+
+def search_detail(q: str, api_key: str, fetch=None, timeout: float = SERPAPI_TIMEOUT_S) -> "Parsed":
+    """q đã chuẩn hóa -> Parsed (parse_detail: kết quả + có lưu bộ nhớ đệm được không + đếm ảnh nhỏ bị bỏ). Chạy đồng
+    bộ: app gọi trong threadpool. Lỗi -> SerpApiError(kind); lỗi lạ khác (không phải mạng) ném tiếp để app bắt."""
     fetch = fetch or default_fetch
     url = build_url(q, api_key)
     try:
@@ -288,7 +311,7 @@ def search(q: str, api_key: str, fetch=None, timeout: float = SERPAPI_TIMEOUT_S)
         data = json.loads(bytes(body).decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
         raise SerpApiError("bad_json") from None
-    return parse_results(data)
+    return parse_detail(data)
 
 
 # ---------------- đọc kết quả ----------------
@@ -304,7 +327,8 @@ def _http_url(value, schemes) -> str:
     if not isinstance(value, str):
         return ""
     v = value.strip()
-    if not v or len(v) > MAX_URL_LEN or _CTRL_RE.search(v):
+    # "\" (vòng 3): urlsplit coi là chữ của tên máy, trình duyệt lại coi là "/" -> tên máy khác nhau; từ chối hẳn
+    if not v or len(v) > MAX_URL_LEN or _CTRL_RE.search(v) or "\\" in v:
         return ""
     try:
         parts = urlsplit(v)
@@ -321,8 +345,9 @@ def clean_link(value) -> str:
 
 
 def clean_thumb(value) -> str:
-    """Ảnh nhỏ: chỉ https:// có tên máy serpapi.com hoặc kết thúc bằng .gstatic.com (so tên máy sau khi tách URL,
-    không so chuỗi con), hoặc data:image/(png|jpeg|webp|gif);base64,… ≤ 8 KB; còn lại ""."""
+    """Ảnh nhỏ: chỉ https:// có tên máy ĐÚNG serpapi.com với đường dẫn bắt đầu /searches/ (không có đoạn "." / ".."),
+    hoặc tên máy kết thúc bằng .gstatic.com (so tên máy / đường dẫn sau khi tách URL, không so chuỗi con), hoặc
+    data:image/(png|jpeg|webp|gif);base64,… ≤ 8 KB; còn lại ""."""
     if not isinstance(value, str):
         return ""
     v = value.strip()
@@ -331,8 +356,15 @@ def clean_thumb(value) -> str:
     v = _http_url(v, ("https",))
     if not v:
         return ""
-    host = (urlsplit(v).hostname or "").lower()
-    return v if host == THUMB_HOST or host.endswith(THUMB_HOST_SUFFIX) else ""
+    parts = urlsplit(v)
+    host = (parts.hostname or "").lower()
+    if host.endswith(THUMB_HOST_SUFFIX):
+        return v
+    if host == THUMB_HOST and parts.path.startswith(THUMB_PATH_PREFIX):
+        if any(seg.lower() in _DOT_SEGMENTS for seg in parts.path.split("/")):
+            return ""
+        return v
+    return ""
 
 
 def host_of(link: str) -> str:
@@ -340,23 +372,54 @@ def host_of(link: str) -> str:
     return host[4:] if host.startswith("www.") else host
 
 
+class Parsed:
+    """Kết quả đọc phản hồi SerpApi: results (≤ 10 mục), cacheable (được lưu bộ nhớ đệm không), thumbs_dropped /
+    thumbs_total (số ảnh nhỏ bị bỏ / số mục có ảnh nhỏ, để app ghi log chỉ số)."""
+
+    __slots__ = ("results", "cacheable", "thumbs_dropped", "thumbs_total")
+
+    def __init__(self, results: list, cacheable: bool, thumbs_dropped: int = 0, thumbs_total: int = 0):
+        self.results = results
+        self.cacheable = cacheable
+        self.thumbs_dropped = thumbs_dropped
+        self.thumbs_total = thumbs_total
+
+
 def parse_results(data) -> list:
+    """organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon} (= parse_detail(data).results)."""
+    return parse_detail(data).results
+
+
+def parse_detail(data) -> Parsed:
     """organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}. Mục không phải dict / link không phải
-    http(s) bị bỏ. Google không có kết quả (không có organic_results VÀ search_metadata.status == "Success", hoặc không
-    có status mà error là câu "…hasn't returned any results…") -> []. JSON lạ khác (thiếu organic_results, không phải
-    danh sách, không phải JSON object, status khác) -> SerpApiError("bad_json")."""
+    http(s) bị bỏ.
+    Không có organic_results (vòng 3):
+    - search_metadata.status == "Success" và (error chứa "…hasn't returned any results…" HOẶC
+      search_information.organic_results_state là "Fully empty") -> [] và ĐƯỢC lưu bộ nhớ đệm (Google chắc chắn không
+      có kết quả);
+    - "Success" mà không có 2 dấu hiệu trên, hoặc không có status mà error là câu trên -> [] nhưng KHÔNG lưu (lần sau
+      cùng câu gọi lại);
+    - còn lại (status khác, JSON lạ) -> SerpApiError("bad_json").
+    organic_results không phải danh sách / data không phải JSON object -> SerpApiError("bad_json")."""
     if not isinstance(data, dict):
         raise SerpApiError("bad_json")
     if "organic_results" not in data:
         meta = data.get("search_metadata")
         status = meta.get("status") if isinstance(meta, dict) else None
         error = data.get("error")
-        if status == "Success" or (status is None and isinstance(error, str) and NO_RESULTS_PHRASE in error):
-            return []
+        has_phrase = isinstance(error, str) and NO_RESULTS_PHRASE in error
+        info = data.get("search_information")
+        state = info.get("organic_results_state") if isinstance(info, dict) else None
+        fully_empty = isinstance(state, str) and state.strip().lower() == NO_RESULTS_STATE
+        if status == "Success":
+            return Parsed([], has_phrase or fully_empty)
+        if status is None and has_phrase:
+            return Parsed([], False)
         raise SerpApiError("bad_json")
     if not isinstance(data["organic_results"], list):
         raise SerpApiError("bad_json")
     out = []
+    dropped = total = 0
     for r in data["organic_results"]:
         if len(out) >= MAX_RESULTS:
             break
@@ -365,14 +428,20 @@ def parse_results(data) -> list:
         link = clean_link(r.get("link"))
         if not link:
             continue
+        raw_thumb = r.get("thumbnail")
+        thumb = clean_thumb(raw_thumb)
+        if isinstance(raw_thumb, str) and raw_thumb.strip():
+            total += 1
+            if not thumb:
+                dropped += 1
         out.append({
             "tieu_de": _text(r.get("title"), MAX_TITLE_LEN),
             "link": link,
             "mo_ta": _text(r.get("snippet"), MAX_SNIPPET_LEN),
-            "anh_nho": clean_thumb(r.get("thumbnail")),
+            "anh_nho": thumb,
             "nguon": _text(r.get("source"), MAX_SOURCE_LEN) or host_of(link)[:MAX_SOURCE_LEN],
         })
-    return out
+    return Parsed(out, True, dropped, total)
 
 
 # ---------------- câu lỗi cho người dùng ----------------
