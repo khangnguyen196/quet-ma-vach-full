@@ -402,7 +402,7 @@ def test_tran_moi_nguoi_mac_dinh_10_cache_khong_tinh_luot():
         assert post(app, {"q": f"mon {i}"}).status_code == 200
     # lượt thứ 11 (q mới) bị chặn TRƯỚC khi gọi SerpApi
     r = post(app, {"q": "mon 10"})
-    assert r.status_code == 429 and set(r.json()) == {"loi"} and int(r.headers["retry-after"]) > 0
+    assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "user_cap" and int(r.headers["retry-after"]) > 0
     assert len(fake.calls) == 10
     # người khác (IP khác, AUTH_MODE=off) vẫn được
     assert post(app, {"q": "mon 10"}, ip="198.51.100.31").status_code == 200
@@ -437,7 +437,7 @@ def test_tran_ca_may_chu_mac_dinh_30_chi_dem_luot_goi_that():
             n += 1
     assert len(fake.calls) == 30
     r = post(app, {"q": "sp moi"}, ip="198.51.100.60")
-    assert r.status_code == 429 and set(r.json()) == {"loi"} and int(r.headers["retry-after"]) > 0
+    assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "hour_cap" and int(r.headers["retry-after"]) > 0
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert len(fake.calls) == 30
     # q đã có trong bộ nhớ đệm vẫn trả được khi đã chạm trần
@@ -451,24 +451,27 @@ def test_thieu_khoa_503_khong_goi_serpapi():
     fake = FakeSerp()
     app = make_tg_app(fake, serpapi_key="")
     r = post(app, {"q": "mì"})
-    assert r.status_code == 503 and set(r.json()) == {"loi"} and r.json()["loi"]
+    assert r.status_code == 503 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "no_key" and r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert fake.calls == []
     assert get(app, "/health").status_code == 200
 
 
-@pytest.mark.parametrize("reply,status", [
-    ((401, b""), 502), ((403, b""), 502), ((429, b""), 503), ((500, b""), 502), ((503, b""), 502),
-    (TimeoutError("het gio"), 503), (OSError("mat mang"), 502), ((200, b"<html>"), 502),
-    ((200, b'{"search_metadata": {"status": "Processing"}}'), 502), ((200, b'{"organic_results": {"a": 1}}'), 502),
-    ((302, b""), 502),
+@pytest.mark.parametrize("reply,status,ma", [
+    ((401, b""), 502, "upstream"), ((403, b""), 502, "upstream"), ((429, b""), 503, "upstream_quota"),
+    ((500, b""), 502, "upstream"), ((503, b""), 502, "upstream"),
+    (TimeoutError("het gio"), 503, "upstream_timeout"), (OSError("mat mang"), 502, "upstream"),
+    ((200, b"<html>"), 502, "upstream"),
+    ((200, b'{"search_metadata": {"status": "Processing"}}'), 502, "upstream"),
+    ((200, b'{"organic_results": {"a": 1}}'), 502, "upstream"),
+    ((302, b""), 502, "upstream"),
 ])
-def test_loi_serpapi_ra_loi_may_chu_khong_sap(reply, status):
+def test_loi_serpapi_ra_loi_may_chu_khong_sap(reply, status, ma):
     fake = FakeSerp(reply)
     app = make_tg_app(fake)
     r = post(app, {"q": "mì"})
     assert r.status_code == status
-    assert set(r.json()) == {"loi"} and isinstance(r.json()["loi"], str) and r.json()["loi"]
+    assert set(r.json()) == {"loi", "ma"} and r.json()["ma"] == ma and isinstance(r.json()["loi"], str) and r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert get(app, "/health").status_code == 200
     # lỗi không vào bộ nhớ đệm: lượt sau gọi lại
@@ -484,7 +487,7 @@ def test_loi_la_trong_ham_goi_van_co_cors_500():
 
     app = make_tg_app(boom)
     r = post(app, {"q": "mì"})
-    assert r.status_code == 500 and set(r.json()) == {"loi"}
+    assert r.status_code == 500 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "server_error"
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert KEY not in r.text
     assert get(app, "/health").status_code == 200
@@ -499,7 +502,7 @@ def test_q_sai_400_khong_goi_serpapi(payload, raw):
     fake = FakeSerp()
     app = make_tg_app(fake)
     r = post(app, payload, raw=raw)
-    assert r.status_code == 400 and set(r.json()) == {"loi"} and r.json()["loi"]
+    assert r.status_code == 400 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "bad_q" and r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert fake.calls == []
 
@@ -509,10 +512,10 @@ def test_than_json_long_qua_sau_400():
     assert len(raw) <= 4096
     fake = FakeSerp()
     r = post(make_tg_app(fake), raw=raw)
-    assert r.status_code == 400 and r.json() == {"loi": tra_google.MSG_BAD_BODY}
+    assert r.status_code == 400 and r.json() == {"loi": tra_google.MSG_BAD_BODY, "ma": "bad_q"}
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     r = post(make_tg_app(fake), raw=b'{"q": ' + b"[" * 4000 + b"}")
-    assert r.status_code == 400 and r.json() == {"loi": tra_google.MSG_BAD_BODY}
+    assert r.status_code == 400 and r.json() == {"loi": tra_google.MSG_BAD_BODY, "ma": "bad_q"}
     assert fake.calls == [] and fake.account_calls == []
 
 
@@ -567,7 +570,7 @@ def test_tran_ngay_mac_dinh_6_dem_luot_that_theo_ngay_utc():
     fake.reply = (200, serp_body())
     assert post(app, {"q": "c"}, ip="198.51.100.32").status_code == 200
     r = post(app, {"q": "d"}, ip="198.51.100.33")
-    assert r.status_code == 429 and set(r.json()) == {"loi"} and r.json()["loi"]
+    assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "day_cap" and r.json()["loi"]
     assert r.headers["retry-after"] == str(86400 - 1000)
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert len(fake.calls) == 3 and len(fake.account_calls) == 1  # bị chặn trước khi đọc tài khoản / gọi
@@ -601,7 +604,7 @@ def test_tran_thang_qua_account_api():
     assert post(app, {"q": "a"}).status_code == 200   # 198 + 0 < 200
     assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 200  # 198 + 1 < 200
     r = post(app, {"q": "c"}, ip="198.51.100.32")      # 198 + 2 ≥ 200
-    assert r.status_code == 429 and set(r.json()) == {"loi"}
+    assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "month_cap"
     assert "đã dùng hết lượt tra Google của tháng" in r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert len(fake.calls) == 2 and len(fake.account_calls) == 1  # account đọc 1 lần, giữ 10 phút
@@ -635,7 +638,7 @@ def test_account_loi_503_khong_goi_tim_kiem(account):
     fake = FakeSerp(account=account)
     app = make_tg_app(fake, Clock())
     r = post(app, {"q": "mì"})
-    assert r.status_code == 503 and set(r.json()) == {"loi"} and r.json()["loi"]
+    assert r.status_code == 503 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "account_error" and r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert fake.calls == [] and len(fake.account_calls) == 1
     assert get(app, "/health").status_code == 200
@@ -656,7 +659,7 @@ def test_gioi_han_ip_dung_truoc():
     assert post(app, {"q": "a"}).status_code == 200
     assert post(app, {"q": "b"}).status_code == 200
     r = post(app, {"q": "c"})
-    assert r.status_code == 429 and set(r.json()) == {"loi"} and "retry-after" in r.headers
+    assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "ip_cap" and "retry-after" in r.headers
     assert len(fake.calls) == 2
 
 
@@ -667,7 +670,7 @@ def test_auth_supabase_thieu_token_401_khong_goi_serpapi():
     app = make_sb_app(serpapi_key=KEY)
     app.state.tra_google_fetch = fake
     r = post(app, {"q": "mì"})
-    assert r.status_code == 401 and set(r.json()) == {"loi"}
+    assert r.status_code == 401 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "auth"
     assert r.headers.get("access-control-allow-origin") == ORIGIN
     assert fake.calls == []
     r = post(app, {"q": "mì"}, headers={"authorization": "Bearer rac.rac.rac"})
@@ -685,6 +688,44 @@ def test_auth_supabase_co_token_dung_qua_va_dem_theo_nguoi():
     # cùng người, IP khác: vẫn bị chặn (đếm theo user id)
     assert post(app, {"q": "phở"}, headers=h, ip="198.51.100.99").status_code == 429
     assert len(fake.calls) == 1
+
+
+# ---------------- trường "ma" của thân lỗi (vòng 2 lượt B: app phân biệt loại lỗi) ----------------
+
+MA_DU_KIEN = {"bad_q", "auth", "auth_error", "ip_cap", "user_cap", "hour_cap", "day_cap", "month_cap", "no_key",
+              "account_error", "upstream", "upstream_quota", "upstream_timeout", "server_error"}
+
+
+def test_ma_loi_danh_sach_va_bang_serpapi():
+    assert set(tra_google.ERROR_CODES) == MA_DU_KIEN
+    # mỗi loại lỗi SerpApi có mã HTTP, câu, Retry-After và "ma" nằm trong danh sách
+    for kind, reply in tra_google.ERROR_REPLIES.items():
+        assert len(reply) == 4 and reply[3] in MA_DU_KIEN, kind
+
+
+def test_ma_supabase_loi_503_auth_error_khong_goi_serpapi():
+    from test_auth import FakeSupabase, es256, make_sb_app
+
+    fake = FakeSerp()
+    app = make_sb_app(FakeSupabase(jwks=OSError("mat mang")), serpapi_key=KEY)
+    app.state.tra_google_fetch = fake
+    r = post(app, {"q": "mì"}, headers={"authorization": "Bearer " + es256()})
+    assert r.status_code == 503 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "auth_error"
+    assert r.headers.get("access-control-allow-origin") == ORIGIN
+    assert fake.calls == []
+
+
+def test_ma_tran_thang_429_khong_retry_after_khac_tran_gio():
+    # app nhận ra hết lượt tháng nhờ "ma" (429 trần tháng không có Retry-After)
+    fake = FakeSerp(account=(200, account_body(200)))
+    r = post(make_tg_app(fake, Clock()), {"q": "a"})
+    assert r.status_code == 429 and "retry-after" not in r.headers
+    assert r.json() == {"loi": tra_google.MSG_MONTH_CAP, "ma": "month_cap"}
+
+
+def test_thanh_cong_khong_co_truong_ma():
+    r = post(make_tg_app(), {"q": "mì"})
+    assert r.status_code == 200 and "ma" not in r.json()
 
 
 def test_khoa_va_q_khong_co_trong_log_va_phan_hoi(caplog):
