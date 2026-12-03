@@ -111,8 +111,8 @@ describe("E4 nền (từ trong từ vựng T1, bỏ rác)", () => {
   test("ca 8 từ: nhiều từ hơn thì cắt còn 8", () => {
     const q = kw.e4Simple(t1, rIndex, rows("Sữa tươi tiệt trùng không đường", "Mộc Châu Milk chocolate snack bánh"));
     assert.equal(q.split(" ").length, 8);
-    assert.equal(q, t1.t1QueryFromLines(rows("Sữa tươi tiệt trùng không đường", "Mộc Châu Milk chocolate snack bánh"),
-      rIndex.index.idf, rIndex.index.aliasDf).filter((w) => rIndex.index.idf.has(w)).filter((w, i, a) => a.indexOf(w) === i).slice(0, 8).join(" "));
+    // ghi cứng (vòng 2): "khong" là từ nhiễu của T1; "chocolate snack banh" bị cắt vì đã đủ 8 từ
+    assert.equal(q, "sua tuoi tiet trung duong moc chau milk");
   });
   test("ngưỡng idf + danh sách rác thêm", () => {
     assert.equal(kw.IDF_MIN, 2.5);
@@ -135,14 +135,41 @@ describe("E4 nền (từ trong từ vựng T1, bỏ rác)", () => {
 describe("E5 cleanQuery", () => {
   test("câu 1 + câu 2 của cleanQuery nối lại, bỏ trùng, ≤ 8 từ", () => {
     const r = rows("OMACHI", "Mì khoai tây xốt bò hầm", "Khối lượng tịnh 80g");
-    const want = kw.buildQuery(cleanQuery(r.map((x) => x.text), { idf: rIndex.index.idf }));
-    assert.equal(kw.e5Clean(rIndex, r), want);
-    assert.ok(want.length > 0);
-    assert.ok(want.split(" ").length <= 8);
+    // ghi cứng (vòng 2), không so hàm với chính cài đặt
+    assert.equal(kw.e5Clean(rIndex, r), "khoai tay xot omachi");
+    // cùng chuỗi với cleanQuery của off-search.js (câu 1 + câu 2) qua buildQuery
+    assert.equal(kw.buildQuery(cleanQuery(r.map((x) => x.text), { idf: rIndex.index.idf })), "khoai tay xot omachi");
   });
   test("rỗng / lạ → rỗng", () => {
     assert.equal(kw.e5Clean(rIndex, []), "");
     assert.equal(kw.e5Clean(rIndex, null), "");
+  });
+});
+
+describe("E6 (LỆCH LUẬT 1, L2): E4, rỗng thì E1", () => {
+  test("E4 có từ → đúng truy vấn E4", () => {
+    const r = rows("OMACHI", "Mì khoai tây xyzqw", "Khối lượng tịnh 80g", "omachi mì");
+    assert.equal(kw.e6(t1, rIndex, rx, r), "omachi mi khoai tay");
+  });
+  test("E4 rỗng → truy vấn E1 (dòng tên của regex)", () => {
+    // không từ nào trong từ vựng danh mục → E4 rỗng; E1 lấy dòng tên
+    const r = rows("Zzqxw Vvkpt", "123 456");
+    assert.equal(kw.e4Simple(t1, rIndex, r), "");
+    assert.equal(kw.e1Regex(rx, kw.ocrText(r)), "zzqxw vvkpt");
+    assert.equal(kw.e6(t1, rIndex, rx, r), "zzqxw vvkpt");
+  });
+  test("cả hai rỗng / lạ → rỗng", () => {
+    assert.equal(kw.e6(t1, rIndex, rx, rows("12345", "!!!")), "");
+    assert.equal(kw.e6(t1, rIndex, rx, []), "");
+    assert.equal(kw.e6(t1, rIndex, rx, null), "");
+  });
+});
+
+describe("mã nguồn keywords.js", () => {
+  test("regex bỏ dấu viết bằng \\u0300-\\u036f, không có ký tự dấu kết hợp ẩn trong file", () => {
+    const src = fs.readFileSync(fileURLToPath(new URL("../src/keywords.js", import.meta.url)), "utf8");
+    assert.ok(!/[̀-ͯ]/.test(src), "src/keywords.js có ký tự dấu kết hợp (U+0300–U+036F) viết thẳng");
+    assert.ok(src.includes("[\\u0300-\\u036f]"), "thiếu regex [\\u0300-\\u036f]");
   });
 });
 
