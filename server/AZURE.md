@@ -146,7 +146,8 @@ mục tiêu là sửa ô **Image and tag** rồi tạo revision mới.
 4. **Image source** vẫn là **Docker Hub or other registries**, **Image type** Public, **Registry login server** `ghcr.io`.
    Sửa **Image and tag** thành `khangnguyen196/quet-ma-vach-ocr:<7 ký tự>` (vd `khangnguyen196/quet-ma-vach-ocr:a295a86`).
    Kiểm phần **Environment variables** vẫn đủ 6 dòng (`AUTH_MODE`, `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`,
-   `ALLOWED_ORIGINS`, `TRUST_PROXY`, `PROXY_COUNT`); CPU / Memory vẫn 1 CPU core, 2 Gi. **Không thêm biến `GIT_SHA`**
+   `ALLOWED_ORIGINS`, `TRUST_PROXY`, `PROXY_COUNT`; sau mục 4c thêm `SERPAPI_KEY` trỏ secret, và các biến
+   `TRA_GOOGLE_*` nếu đã đặt); CPU / Memory vẫn 1 CPU core, 2 Gi. **Không thêm biến `GIT_SHA`**
    (nếu có, `/health` trả giá trị biến đó chứ không phải mã thật của ảnh).
 5. Bấm **Save** (đóng khung container) → bấm **Create** ở cuối trang (tạo revision mới). Tab Scale không đổi (Min 0, Max 1).
 6. Chờ: **Application** → **Revisions and replicas** → revision mới (tên có đuôi mới, cột Created mới nhất) có
@@ -217,6 +218,59 @@ Hoặc **Revisions and replicas** → tích revision cũ (tên đã ghi ở bư�
 cách sửa ảnh như trên chắc hơn). App vẫn chạy với máy chủ cũ (đường lùi như cảnh báo ở trên).
 
 Không chạy `az`, không cần khóa Azure: mọi bước làm bằng tay trên Portal.
+
+### 4c. Tra Google: thêm SERPAPI_KEY (đợt ocr-kwe-gg)
+
+Đợt `ocr-kwe-gg` thêm đường `POST /tra-google` (màn "Tra Google" của app). Máy chủ gọi SerpApi bằng khóa BÍ MẬT
+`SERPAPI_KEY` (lấy ở trang tài khoản SerpApi, gói Free 250 lượt / tháng). Khóa chỉ nằm trong **Secret** của Container
+App: KHÔNG dán vào app, `.env` của app, GitHub hay tin nhắn; không đặt dạng "Manual entry" (giá trị hiện trên Portal).
+Thiếu khóa thì máy chủ vẫn chạy, `/ocr` không đổi, `/tra-google` trả 503 và app hiện câu báo + link Google.
+
+> **Cảnh báo "app mới + máy chủ cũ"**: từ lúc app mới lên GitHub Pages tới lúc Container App chạy tag mới, máy chủ cũ
+> chưa có `/tra-google` (trả 404) nên màn Tra Google ghi "Máy chủ chưa có chức năng Tra Google (máy chủ cũ)." kèm link
+> `https://www.google.com/search?q=…` để tự mở Google. Quét mã vạch / Chụp mặt trước không ảnh hưởng. Trỏ tag mới ngay
+> sau khi lên main.
+
+**Tag** = 7 ký tự đầu mã commit đứng đầu `main` sau khi nhánh `ocr-kwe-gg` lên main, lấy như mục 4a (Summary của lượt
+**Server image** xanh trên `main`, hoặc trang Packages). Tag chỉ có sau khi workflow chạy xanh, không trỏ trước được.
+
+**Bước trên Portal** (các biến môi trường đang có giữ nguyên, KHÔNG xóa / sửa biến nào):
+0. Ghi lại tên revision đang Active và **Image and tag** đang chạy (để quay về): **Application** → **Revisions and
+   replicas** và **Containers**.
+1. **Thêm secret**: Container App **quet-ma-vach-ocr** → menu trái **Settings** → **Secrets** → **+ Add**:
+   - **Key**: `serpapi-key`
+   - **Type**: **Container Apps Secret**
+   - **Value**: dán khóa SerpApi (không có khoảng trắng / xuống dòng ở đầu, cuối hay giữa: máy chủ thấy khoảng trắng ở
+     giữa sẽ không khởi động, câu lỗi chỉ nêu tên biến)
+   - **Add**. (Thêm secret chưa tạo revision mới; bước 2–3 mới làm máy chủ đọc được.)
+2. **Trỏ biến vào secret + đổi tag**: **Application** → **Containers** → **Edit and deploy** → tab **Container image** →
+   bấm container `ocr`:
+   - Sửa **Image and tag** thành `khangnguyen196/quet-ma-vach-ocr:<7 ký tự>` (như mục 4a bước 4; **không thêm `GIT_SHA`**).
+   - Phần **Environment variables** → **+ Add**: **Name** `SERPAPI_KEY`, **Source** = **Reference a secret**, **Value** =
+     chọn `serpapi-key`.
+   - (Tùy chọn, chỉ khi muốn khác mặc định; Source = Manual entry, số nguyên ≥ 1, sai thì máy chủ không khởi động):
+     `TRA_GOOGLE_PER_HOUR` (mặc định 30 lượt / giờ cả máy chủ), `TRA_GOOGLE_PER_DAY` (mặc định 6 lượt / ngày UTC),
+     `TRA_GOOGLE_MONTH_CAP` (mặc định 200 = 80% của 250; máy chủ đọc số lượt tháng của SerpApi qua account API miễn phí).
+     Không cần đặt gì thêm thì bỏ qua.
+   - Giữ **CPU and Memory** = 1 CPU core, 2 Gi. **Save** → **Create** (tạo revision mới). Scale giữ Min 0, Max 1 (trần
+     lượt đếm trong RAM chỉ đúng khi 1 bản chạy).
+3. **Application** → **Revisions and replicas**: revision mới **Provisioned** + **Running** (hoặc "Scale to 0"); revision
+   cũ tự Inactive.
+
+**Kiểm sau khi trỏ**:
+- Mở `https://<địa chỉ app>/health` (lần đầu chờ máy chủ thức dậy): `"ok":true`, **`"commit":"<7 ký tự>"` đúng tag**,
+  `"catalog":{"loaded":true,…}` như trước. `/health` không cho biết đã có khóa hay chưa (không bao giờ lộ biến môi trường).
+- Mở app trên GitHub Pages, đăng nhập, bấm "Tra Google", chọn 1 ảnh mặt trước: khung "Kết quả Google" có danh sách là
+  xong (mỗi câu tra mới tốn 1 lượt SerpApi; cùng câu trong 7 ngày lấy từ bộ nhớ đệm, không tốn lượt, trừ khi máy chủ ngủ
+  dậy thì bộ nhớ đệm rỗng). Thấy "Máy chủ chưa được cấu hình để tra Google." là biến `SERPAPI_KEY` chưa trỏ đúng secret
+  (làm lại bước 2); thấy "Máy chủ chưa có chức năng Tra Google (máy chủ cũ)." là đang chạy ảnh cũ (kiểm `commit`).
+- Xem số lượt đã dùng ở trang tài khoản SerpApi (dashboard).
+
+**Quay về** (revision mới Failed, `/health` không trả lời): làm lại bước 2 với **Image and tag** = tag đã ghi ở bước 0
+(có thể để nguyên biến `SERPAPI_KEY`: ảnh cũ không đọc biến này), hoặc **Revisions and replicas** → tích revision cũ →
+**Activate**. Muốn TẮT Tra Google mà không đổi ảnh: xóa biến `SERPAPI_KEY` (Edit and deploy → Create), app hiện câu báo +
+link Google. Lộ khóa: đổi khóa ở trang tài khoản SerpApi (chưa kiểm tên nút trên trang đó), rồi **Settings** →
+**Secrets** → sửa `serpapi-key` và tạo revision mới (Edit and deploy → Create) để máy chủ đọc khóa mới.
 
 ## 5. Tạm tắt
 
