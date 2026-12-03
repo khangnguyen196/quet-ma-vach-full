@@ -1,7 +1,7 @@
 """Cấu hình máy chủ OCR, đọc từ biến môi trường (tên + mặc định giống server/.env.example).
 
-Không có bí mật nào ở đây: SUPABASE_PUBLISHABLE_KEY là khóa CÔNG KHAI (nằm cả trong app trên trình duyệt). Không đọc
-JWT secret hay service_role key. Giá trị sai (không phải số, âm…) -> từ chối khởi động với câu tiếng Việt; riêng 2 biến
+SUPABASE_PUBLISHABLE_KEY là khóa CÔNG KHAI (nằm cả trong app trên trình duyệt). Không đọc JWT secret hay service_role
+key. Bí mật DUY NHẤT: SERPAPI_KEY (/tra-google, đợt ocr-kwe-gg) - không in ra đâu cả (repr=False, câu lỗi chỉ nêu tên). Giá trị sai (không phải số, âm…) -> từ chối khởi động với câu tiếng Việt; riêng 2 biến
 Supabase thì câu lỗi chỉ nêu TÊN biến, không in giá trị.
 """
 from __future__ import annotations
@@ -63,6 +63,26 @@ def _flag(env, name, default=False):
 def _text(env, name):
     raw = env.get(name)
     return "" if raw is None else str(raw).strip()
+
+
+def _pos_int_named(env, name, default):
+    """Số nguyên ≥ 1; sai -> SettingsError CHỈ nêu tên biến (không in giá trị). Dùng cho các biến /tra-google."""
+    raw = env.get(name)
+    if raw is None or str(raw).strip() == "":
+        return default
+    s = str(raw).strip()
+    if not (s.isascii() and s.isdigit()) or len(s) > 9 or int(s) < 1:
+        raise SettingsError(f"Biến {name} phải là số nguyên dương.")
+    return int(s)
+
+
+def _serpapi_key(env):
+    """SERPAPI_KEY: khóa BÍ MẬT của SerpApi (chỉ máy chủ có). Thiếu -> "" (máy chủ vẫn chạy, /tra-google trả 503).
+    Có khoảng trắng / ký tự điều khiển ở giữa -> SettingsError chỉ nêu tên biến. Không bao giờ in giá trị."""
+    key = _text(env, "SERPAPI_KEY")
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in key):
+        raise SettingsError("Biến SERPAPI_KEY sai dạng (có khoảng trắng hoặc ký tự lạ).")
+    return key
 
 
 _HOST_RE = re.compile(r"[a-z0-9]([a-z0-9-]*[a-z0-9])?(\.[a-z0-9]([a-z0-9-]*[a-z0-9])?)*")
@@ -190,6 +210,11 @@ class Settings:
     cors_allow_localhost: bool = False
     allowed_origins: tuple = field(default=(DEFAULT_ORIGIN,))
     commit: str = "unknown"         # 7 ký tự mã commit của ảnh Docker (GIT_SHA), /health trả về
+    # /tra-google (đợt ocr-kwe-gg): khóa SerpApi là BÍ MẬT -> repr=False (in Settings không lộ khóa); trống = tắt tra Google
+    serpapi_key: str = field(default="", repr=False)
+    tra_google_per_hour: int = 30       # lượt gọi SerpApi THẬT của cả máy chủ trong 1 giờ (trúng bộ nhớ đệm không tính)
+    tra_google_user_per_hour: int = 10  # lượt tra (không trúng bộ nhớ đệm) mỗi người dùng trong 1 giờ
+    tra_google_cache_days: int = 7      # số ngày giữ kết quả trong bộ nhớ đệm RAM (tối đa 500 câu; mất khi máy chủ ngủ)
 
     @property
     def max_body(self) -> int:
@@ -231,4 +256,8 @@ def load_settings(env=None) -> Settings:
         cors_allow_localhost=_flag(env, "CORS_ALLOW_LOCALHOST"),
         allowed_origins=parse_allowed_origins(env.get("ALLOWED_ORIGINS")),
         commit=commit_from_env(env.get("GIT_SHA")),
+        serpapi_key=_serpapi_key(env),
+        tra_google_per_hour=_pos_int_named(env, "TRA_GOOGLE_PER_HOUR", 30),
+        tra_google_user_per_hour=_pos_int_named(env, "TRA_GOOGLE_USER_PER_HOUR", 10),
+        tra_google_cache_days=_pos_int_named(env, "TRA_GOOGLE_CACHE_DAYS", 7),
     )

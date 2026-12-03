@@ -1414,6 +1414,7 @@ Trạng thái: giai đoạn 1 đã lên https://khangnguyen196.github.io/quet-ma
     4. yake 0.7.3 có sẵn trong `test-ocr\.venv` nhưng chưa có bản JS → E3 chỉ báo số, không được chọn (cần bản JS ra đúng truy vấn như Python ở cả 60 ca).
     5. Chưa đo: `tra-google-do.mjs --do` để vòng 2 (luật chốt trước khi chạy bất kỳ cách nào trên chữ OCR thật).
     6. `test-ocr/run_extract.py` không được nạp (gọi `load_dotenv`, đọc `test-ocr/.env`): E1 dùng bản JS `public/ocr-thu/regex.mjs`, E2 viết lại bằng JS (khớp mờ tự viết, không rapidfuzz), E3 chạy bằng `tra-google-yake.py` chỉ import yake.
+  - 03/12/2026 vòng 1 (P2): máy chủ `POST /tra-google` (`server/tra_google.py` thuần + `server/app.py`): thứ tự giới hạn IP → kiểm token như `/ocr` → trần mỗi người `TRA_GOOGLE_USER_PER_HOUR` 10 → bộ nhớ đệm RAM 500 câu `TRA_GOOGLE_CACHE_DAYS` 7 ngày (trúng không tính lượt) → trần cả máy chủ `TRA_GOOGLE_PER_HOUR` 30 (chỉ lượt gọi thật) → SerpApi bằng urllib (google, gl=vn, hl=vi, num=10, 15 giây, threadpool); trả `{ket_qua ≤ 10, cache}` hoặc `{loi}` (400 / 401 / 429 / 500 / 502 / 503, có CORS); log không có q / URL / khóa. `SERPAPI_KEY` trống không chặn khởi động (503). Test `server/tests/test_tra_google.py` với SerpApi GIẢ (0 lượt SerpApi thật). CÒN THIẾU: `server/Dockerfile` phải COPY thêm `tra_google.py` (ngoài phạm vi vòng 1; `tests/test_dockerfile.py` đỏ tới khi thêm) — chưa lên main được trước khi sửa.
   - Kết quả đo (60 ca = 30 ảnh × bộ chữ A / B; chờ vòng 2, `--do`):
 
     | Cách | 60 ca | Bộ A | Bộ B | Bản ẩn (60) | Ghi chú |

@@ -83,6 +83,10 @@ Thử nhanh: `curl.exe -F "image=@D:\quet-ma-vach-full\test-ocr\photos\893457226
 | `ALLOWED_ORIGINS` | (trống = chỉ `https://khangnguyen196.github.io`) | nguồn (trang web) được gọi máy chủ, cách nhau dấu phẩy, dạng `http(s)://tên-miền[:cổng]`; bỏ khoảng trắng, phần tử rỗng, "/" cuối, nguồn trùng; đổi về chữ thường, bỏ cổng mặc định. `*`, có đường dẫn / `?` / `#` / tên đăng nhập -> từ chối khởi động. Có giá trị thì THAY mặc định (muốn giữ github.io phải ghi vào danh sách). Azure: `https://khangnguyen196.github.io,https://localhost:5173` |
 | `CORS_ALLOW_LOCALHOST` | 0 | 1 = cho thêm `http(s)://localhost` / `127.0.0.1` (mọi cổng), **cộng thêm** với `ALLOWED_ORIGINS` (không thay). `chay-thu.ps1` luôn đặt 1, nên chạy trên máy = `ALLOWED_ORIGINS` (mặc định github.io) + mọi localhost; ảnh Docker đặt 0 |
 | `CATALOG_PATH` | (trống; ảnh Docker `/app/catalog-index`) | (đợt `kho-lon`) THƯ MỤC chỉ mục dựng sẵn (`python catalog_search.py build <danh mục .jsonl.gz> <thư mục>`: mảng `.npy` + `meta.json` + `lines.jsonl`; nạp bằng mmap, (c) 0,04 giây) HOẶC file danh mục .jsonl / .jsonl.gz (`{code, name, brand, img, text, grp}` mỗi dòng; dựng trong RAM lúc khởi động, (c) ~17 giây: chỉ để test / thử). Trống = không nạp, `/ocr` trả **y hệt** trước (không có khóa `candidates`). Có giá trị: nạp MỘT lần trong lifespan TRƯỚC khi nhận yêu cầu (máy chủ scale về 0: lượt đầu sau khi thức đã có ứng viên), `/ocr` thêm `candidates` (mục "Hợp đồng API ứng viên"), `/health` báo `catalog`; nạp lỗi -> 1 dòng log tên lỗi, OCR vẫn chạy, không có `candidates`. Ảnh Docker dựng chỉ mục mức (c) LÚC BUILD và đặt sẵn biến; `-e CATALOG_PATH=` để tắt |
+| `SERPAPI_KEY` | (trống) | (đợt `ocr-kwe-gg`) khóa **BÍ MẬT** của SerpApi cho `/tra-google`; chỉ ở `server/.env` / biến môi trường của Container App, không commit, không bao giờ in ra (log, phản hồi, câu lỗi cấu hình). Trống = `/tra-google` trả 503, máy chủ vẫn khởi động, `/ocr` không đổi. Có khoảng trắng / ký tự lạ ở giữa -> từ chối khởi động (câu lỗi chỉ nêu tên biến) |
+| `TRA_GOOGLE_PER_HOUR` | 30 | lượt gọi SerpApi THẬT của cả máy chủ trong 1 giờ (cửa sổ trượt, RAM); trúng bộ nhớ đệm không tính. Số nguyên ≥ 1, sai -> từ chối khởi động (câu lỗi chỉ nêu tên biến) |
+| `TRA_GOOGLE_USER_PER_HOUR` | 10 | lượt tra (không trúng bộ nhớ đệm) mỗi người dùng trong 1 giờ; `AUTH_MODE=off` thì đếm theo IP. Số nguyên ≥ 1 |
+| `TRA_GOOGLE_CACHE_DAYS` | 7 | số ngày giữ kết quả trong bộ nhớ đệm RAM (tối đa 500 câu). Số nguyên ≥ 1 |
 | `PORT` | 8080 | cổng máy chủ nghe TRONG Docker (`CMD` của Dockerfile đọc `${PORT:-8080}`, `HEALTHCHECK` cũng đọc). `chay-thu.ps1` không đọc biến này (dùng tham số `-Port`, mặc định 8765) |
 
 ## API
@@ -171,9 +175,48 @@ Chỉ khi đặt `CATALOG_PATH` và nạp được danh mục. Phản hồi `/oc
   (b) 12,0 MB, (c) 134,4 MB (lines.jsonl 92,6 MB). Mức chọn theo luật: (c).
 - Log `/ocr` (vòng 3): dòng có sẵn thêm `tìm <ms>ms` (chỉ phần `catalog.search`) hoặc `tìm -`; không ghi chữ OCR.
 
+### `POST /tra-google` (đợt `ocr-kwe-gg` vòng 1)
+
+Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `{"q": "<từ khóa>"}` (tối đa 4 KB). Trả:
+
+```json
+{ "ket_qua": [ { "tieu_de": "…", "link": "https://…", "mo_ta": "…", "anh_nho": "https://… hoặc data:image/…", "nguon": "…" } ],
+  "cache": false }
+```
+
+- `q` chuẩn hóa: chữ thường, gộp khoảng trắng, bỏ 2 đầu; rỗng / > 200 ký tự / không phải chữ / thiếu / thân không phải
+  JSON object -> 400. Bộ nhớ đệm theo `q` đã chuẩn hóa (`"Mì  HẢO"` và `"mì hảo"` là 1).
+- Gọi `https://serpapi.com/search.json` bằng `urllib` (thư viện chuẩn), `engine=google`, `gl=vn`, `hl=vi`, `num=10`,
+  `api_key` = `SERPAPI_KEY`, hết giờ 15 giây, chạy trong threadpool (không chặn `/ocr` / `/health`).
+- `ket_qua`: tối đa 10 mục từ `organic_results`, giữ thứ tự Google. `link` chỉ `http(s)://` (mục có link khác bị bỏ);
+  `anh_nho` chỉ `https://…` hoặc `data:image/(png|jpeg|webp|gif);base64,…` ≤ 50 KB, sai -> `""`; `nguon` = `source` của
+  SerpApi, thiếu thì tên miền của link (bỏ `www.`); `tieu_de` ≤ 300, `mo_ta` ≤ 1.000 ký tự. `cache: true` = lấy từ bộ nhớ đệm.
+- **Thứ tự kiểm**: giới hạn IP (`RATE_LIMIT_PER_MIN`, dùng CHUNG bộ đếm với `/ocr`) -> kiểm token như `/ocr`
+  (`AUTH_MODE=supabase`: thiếu / sai token -> 401) -> đọc `q` -> trần mỗi người `TRA_GOOGLE_USER_PER_HOUR` (chỉ xem) ->
+  **bộ nhớ đệm** (trúng thì trả luôn, không tính lượt nào) -> thiếu `SERPAPI_KEY` -> 503 -> trần cả máy chủ
+  `TRA_GOOGLE_PER_HOUR` (ghi lượt) -> ghi lượt mỗi người -> gọi SerpApi. Lượt gọi SerpApi lỗi vẫn tính vào 2 trần.
+- **Bộ nhớ đệm, 2 trần giờ đều trong RAM**: tối đa 500 câu, giữ `TRA_GOOGLE_CACHE_DAYS` ngày; máy chủ ngủ (scale về 0) /
+  khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt về 0). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu
+  cùng `q` tới cùng lúc khi chưa có trong bộ nhớ đệm có thể gọi SerpApi 2 lần.
+- Lỗi trả `{ "loi": "<câu tiếng Việt>" }` (khác `/ocr` dùng `error`), có CORS, máy chủ không sập:
+
+| Mã | Khi nào |
+|---|---|
+| 400 | `q` sai / thiếu, thân không phải JSON object, thân > 4 KB |
+| 401 | (`AUTH_MODE=supabase`) thiếu / sai token |
+| 429 | quá giới hạn IP / phút, quá `TRA_GOOGLE_USER_PER_HOUR`, hoặc quá `TRA_GOOGLE_PER_HOUR` của cả máy chủ; có `Retry-After` |
+| 500 | lỗi lạ trong máy chủ (log chỉ tên lỗi) |
+| 502 | SerpApi trả 401 / 403 (khóa bị từ chối), 5xx / mã lạ, lỗi mạng, JSON lạ, thiếu `organic_results` (kể cả khi Google không có kết quả nào) |
+| 503 | thiếu `SERPAPI_KEY`; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 15 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token |
+
+- **Log**: chỉ dòng chung `POST /tra-google <mã> …` (đường dẫn, không query) + `tra-google: serpapi gọi` /
+  `tra-google: cache trúng` / `tra-google: serpapi lỗi <loại>` / `tra-google: lỗi máy chủ <tên lỗi>`. KHÔNG ghi `q`, URL,
+  khóa, câu lỗi của urllib / SerpApi. Đếm lượt SerpApi thật = đếm dòng `serpapi gọi`. Phản hồi không bao giờ chứa khóa.
+- Test: `tests/test_tra_google.py` (SerpApi GIẢ, đồng hồ giả, không mạng).
+
 ### Lỗi
 
-Mọi lỗi trả JSON `{ "error": "<câu tiếng Việt>" }`, không kèm traceback.
+Mọi lỗi của `/ocr` trả JSON `{ "error": "<câu tiếng Việt>" }`, không kèm traceback (`/tra-google` dùng `loi`, mục trên).
 
 | Mã | Khi nào |
 |---|---|

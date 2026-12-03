@@ -1,4 +1,5 @@
-"""Máy chủ OCR nhỏ (FastAPI): POST /ocr nhận 1 ảnh, trả các khung chữ của RapidOCR R1 (không cls); GET /health.
+"""Máy chủ OCR nhỏ (FastAPI): POST /ocr nhận 1 ảnh, trả các khung chữ của RapidOCR R1 (không cls); GET /health;
+POST /tra-google tra Google qua SerpApi (đợt ocr-kwe-gg, phần thuần ở tra_google.py).
 
 Chạy thử trên máy (chỉ 127.0.0.1): server/chay-thu.ps1. Chi tiết, định dạng trả về, giới hạn: server/README.md.
 Không lưu ảnh, không file tạm, log không có IP / tên file / chữ OCR.
@@ -6,6 +7,7 @@ Không lưu ảnh, không file tạm, log không có IP / tên file / chữ OCR.
 from __future__ import annotations
 
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -22,6 +24,7 @@ from starlette.requests import ClientDisconnect
 
 import auth
 import imaging
+import tra_google
 import upload
 from ocr_engine import ENGINE_INFO
 from ratelimit import ConcurrencyGate, DailyLimiter, QueueFull, SlidingWindowLimiter, client_ip, rate_key
@@ -98,10 +101,37 @@ def attach_candidates(catalog, result: dict, timing: dict | None = None) -> dict
     return result
 
 
-def create_app(settings: Settings | None = None, engine=None, verifier=None, catalog=None) -> FastAPI:
+TRA_GOOGLE_MAX_BODY = 4096  # thân JSON của /tra-google tối đa 4 KB (q ≤ 200 ký tự)
+
+
+def tg_error(status: int, message: str, headers=None) -> JSONResponse:
+    """Lỗi của /tra-google: {"loi": "<câu tiếng Việt>"} (khác /ocr dùng "error", theo hợp đồng của đợt ocr-kwe-gg)."""
+    return JSONResponse({"loi": message}, status_code=status, headers=headers)
+
+
+async def read_tra_google_q(request: Request) -> str:
+    """Đọc thân JSON {"q": "…"} (tối đa TRA_GOOGLE_MAX_BODY byte) -> q đã chuẩn hóa. Sai -> tra_google.QueryError."""
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf += chunk
+        if len(buf) > TRA_GOOGLE_MAX_BODY:
+            raise tra_google.QueryError(tra_google.MSG_BAD_BODY)
+    try:
+        data = json.loads(bytes(buf).decode("utf-8"))
+    except (ValueError, UnicodeDecodeError):
+        raise tra_google.QueryError(tra_google.MSG_BAD_BODY) from None
+    if not isinstance(data, dict):
+        raise tra_google.QueryError(tra_google.MSG_BAD_BODY)
+    return tra_google.normalize_q(data.get("q"))
+
+
+def create_app(settings: Settings | None = None, engine=None, verifier=None, catalog=None, tra_google_fetch=None,
+               tra_google_clock=None) -> FastAPI:
     """engine: đối tượng có .run(img) -> list, .loaded, .info (test truyền engine giả); None = nạp RapidOCR lúc khởi động.
     verifier: bộ kiểm token (test truyền bản có hàm tải giả); None = tự tạo khi AUTH_MODE=supabase.
-    catalog: chỉ mục danh mục có .search(items, k) (test truyền); None = nạp từ CATALOG_PATH lúc khởi động (nếu có)."""
+    catalog: chỉ mục danh mục có .search(items, k) (test truyền); None = nạp từ CATALOG_PATH lúc khởi động (nếu có).
+    tra_google_fetch: hàm (url, timeout) -> (mã, bytes) thay cho urllib (test truyền SerpApi giả); None = urllib thật.
+    tra_google_clock: đồng hồ (giây, đơn điệu) cho bộ nhớ đệm + trần giờ của /tra-google (test truyền đồng hồ giả)."""
     settings = settings or load_settings()
     auth.check_startup(settings)  # supabase thiếu / sai biến, giá trị lạ -> ném lỗi, không khởi động
     setup_logging()
@@ -136,6 +166,13 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     # giới hạn mỗi người mỗi ngày UTC (trong RAM, mất khi máy chủ ngủ / khởi động lại), cộng thêm với 2 giới hạn phút
     app.state.daily_limiter = DailyLimiter(settings.daily_limit_per_user, settings.rate_limit_max_users)
     app.state.gate = ConcurrencyGate(settings.max_concurrent, settings.queue_max)
+    # /tra-google (đợt ocr-kwe-gg): bộ nhớ đệm + 2 trần theo giờ, đều trong RAM (mất khi máy chủ ngủ / khởi động lại)
+    tg_clock = tra_google_clock or time.monotonic
+    app.state.tra_google_fetch = tra_google_fetch
+    app.state.tg_cache = tra_google.TtlCache(tra_google.CACHE_MAX_ITEMS, settings.tra_google_cache_days * 86400, tg_clock)
+    app.state.tg_server_limiter = tra_google.HourLimiter(settings.tra_google_per_hour, 1, tg_clock)
+    app.state.tg_user_limiter = tra_google.HourLimiter(settings.tra_google_user_per_hour, settings.rate_limit_max_users,
+                                                       tg_clock)
 
     app.add_middleware(
         CORSMiddleware,
@@ -256,6 +293,63 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
             slot.release()  # mọi đường ra (lỗi, 408, 413, 415, ngắt, huỷ) trả chỗ đúng 1 lần
         request.state.nboxes = len(result["items"])
         return result
+
+    @app.post("/tra-google")
+    async def tra_google_route(request: Request):
+        """Tra Google qua SerpApi (đợt ocr-kwe-gg). Thứ tự: giới hạn IP -> kiểm token (như /ocr) -> đọc q -> trần mỗi
+        người (chỉ XEM) -> bộ nhớ đệm (trúng thì trả, không tính lượt) -> thiếu khóa? -> trần cả máy chủ (ghi lượt) ->
+        ghi lượt mỗi người -> gọi SerpApi trong threadpool. Mọi lỗi bắt TẠI ĐÂY (có header CORS); log không có q / URL /
+        khóa / câu lỗi gốc, chỉ tên lỗi."""
+        st: Settings = request.app.state.settings
+        try:
+            ip_key = rate_key(client_ip(request, st.trust_proxy, st.proxy_count))
+            ok, retry = request.app.state.limiter.check(ip_key)  # dùng chung bộ đếm IP với /ocr
+            if not ok:
+                return tg_error(429, tra_google.MSG_IP_CAP.format(n=st.rate_limit_per_min, retry=retry),
+                                {"Retry-After": str(retry)})
+            try:
+                user_id = await auth.check_request(st.auth_mode, request, request.app.state.verifier)
+            except auth.AuthError as e:
+                return tg_error(e.status, e.message, e.headers)
+            try:
+                q = await read_tra_google_q(request)
+            except tra_google.QueryError as e:
+                return tg_error(e.status, e.message)
+            except ClientDisconnect:
+                log.info("tra-google: khách ngắt kết nối khi đang gửi")
+                return tg_error(400, tra_google.MSG_BAD_BODY)
+            # AUTH_MODE=off (chạy thử): không có user id -> đếm theo IP để trần mỗi người vẫn có tác dụng
+            user_key = f"u:{user_id}" if user_id is not None else f"ip:{ip_key}"
+            ulim: tra_google.HourLimiter = request.app.state.tg_user_limiter
+            ok, retry = ulim.check(user_key, record=False)
+            if not ok:
+                return tg_error(429, tra_google.MSG_USER_CAP.format(n=st.tra_google_user_per_hour, retry=retry),
+                                {"Retry-After": str(retry)})
+            cached = request.app.state.tg_cache.get(q)
+            if cached is not None:
+                log.info("tra-google: cache trúng")
+                return {"ket_qua": [dict(r) for r in cached], "cache": True}
+            if not st.serpapi_key:
+                log.warning("tra-google: thiếu SERPAPI_KEY")
+                return tg_error(503, tra_google.MSG_NO_KEY)
+            ok, retry = request.app.state.tg_server_limiter.check("*")
+            if not ok:
+                log.warning("tra-google: chạm trần cả máy chủ")
+                return tg_error(429, tra_google.MSG_SERVER_CAP.format(retry=retry), {"Retry-After": str(retry)})
+            ulim.check(user_key, record=True)
+            log.info("tra-google: serpapi gọi")
+            try:
+                results = await run_in_threadpool(tra_google.search, q, st.serpapi_key, request.app.state.tra_google_fetch)
+            except tra_google.SerpApiError as e:
+                status, message, retry_after = tra_google.ERROR_REPLIES[e.kind]
+                log.warning("tra-google: serpapi lỗi %s", e.kind)
+                return tg_error(status, message, {"Retry-After": str(retry_after)} if retry_after else None)
+            request.app.state.tg_cache.set(q, [dict(r) for r in results])
+            return {"ket_qua": results, "cache": False}
+        except Exception as e:  # noqa: BLE001 - lỗi lạ (kể cả khi kiểm token): trả 500 NGAY để có header CORS.
+            # Log chỉ tên lỗi: câu lỗi có thể chứa token / URL có khóa / q.
+            log.error("tra-google: lỗi máy chủ %s", type(e).__name__)
+            return tg_error(500, tra_google.MSG_SERVER_ERROR)
 
     return app
 
