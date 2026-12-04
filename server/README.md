@@ -231,8 +231,9 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   it will not be counted toward your monthly quota." Vì vậy trước lượt gọi thật, máy chủ đọc
   `https://serpapi.com/account.json?api_key=…` (cùng hàm gọi urllib, không theo chuyển hướng, hết giờ 5 giây), lấy
   `this_month_usage`, giữ 2 phút trong RAM (`ACCOUNT_TTL_S` 120, đợt `tra-gg-sau`; trước 10 phút: account.json miễn
-  phí và chỉ đọc khi sắp gọi SerpApi thật nên ≤ 30 lần / giờ (khi đọc thành công; account.json lỗi liên tục thì chưa
-  ghi lượt nào nên mỗi yêu cầu đọc lại, chỉ bị trần IP / phút giới hạn; account.json miễn phí), số lệch so với lượt dùng ngoài máy chủ tối đa 2 phút) và
+  phí và chỉ đọc khi sắp gọi SerpApi thật nên ≤ 30 lần / giờ (khi đọc thành công; yêu cầu bị lỗi account không
+  ghi lượt nên trần giờ không chặn; mỗi yêu cầu như vậy đọc lại account.json, chỉ bị trần IP / phút giới hạn
+  (account.json miễn phí)), số lệch so với lượt dùng ngoài máy chủ tối đa 2 phút) và
   cộng thêm số lượt đã gọi từ lúc đọc; `this_month_usage` + lượt cộng thêm ≥
   `TRA_GOOGLE_MONTH_CAP` -> 429 "đã dùng hết lượt tra Google của tháng" (không có `Retry-After`). Đọc account lỗi (mạng,
   hết giờ, mã HTTP khác 200, JSON lạ, thiếu / sai `this_month_usage`) -> 503, KHÔNG gọi tìm kiếm (không biết thì coi như
