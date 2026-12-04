@@ -21,6 +21,13 @@ const rIndex = buildRankIndex(t1, catalog.products);
 const BASE = "https://may-chu.example.test";
 const TOKEN = "token-gia-cho-test";
 
+/** Đọc hằng số nguyên "NAME = <số>" (đầu dòng, sau số chỉ có khoảng trắng / chú thích #) trong mã Python; không có → ném. */
+function readPyInt(py, name) {
+  const m = py.match(new RegExp(`^${name} = (\\d+)\\s*(#|$)`, "m"));
+  assert.ok(m, `không tìm thấy dòng "${name} = <số nguyên>" trong server/tra_google.py`);
+  return Number(m[1]);
+}
+
 /** fetch giả: ghi lại lời gọi, trả Response dựng từ (status, body, headers) hoặc ném lỗi. */
 function fakeFetch(reply) {
   const calls = [];
@@ -390,17 +397,20 @@ describe("searchGoogle (fetch giả, không bao giờ ném)", () => {
   });
   test("app chờ lâu hơn máy chủ ≥ 10 giây (đọc hằng số của server/tra_google.py)", () => {
     const py = fs.readFileSync(new URL("../server/tra_google.py", import.meta.url), "utf8");
-    const num = (name) => {
-      const m = py.match(new RegExp(`^${name} = (\\d+)\\b`, "m"));
-      assert.ok(m, `không tìm thấy dòng "${name} = <số>" trong server/tra_google.py`);
-      return Number(m[1]);
-    };
+    const num = (name) => readPyInt(py, name);
     const serp = num("SERPAPI_TIMEOUT_S");
     const account = num("ACCOUNT_TIMEOUT_S");
     assert.equal(serp, 25);
     assert.equal(account, 5);
     // đọc account (5) + chờ khóa của một yêu cầu đứng trước đang đọc account (5) + tìm (25) + 10 giây dư
     assert.ok(tg.TRA_GOOGLE_TIMEOUT_MS >= (2 * account + serp + 10) * 1000, String(tg.TRA_GOOGLE_TIMEOUT_MS));
+  });
+  test("hàm đọc hằng máy chủ chỉ nhận số nguyên (\"= 25.5\" không lặng lẽ thành 25)", () => {
+    assert.equal(readPyInt("SERPAPI_TIMEOUT_S = 25\n", "SERPAPI_TIMEOUT_S"), 25);
+    assert.equal(readPyInt("ACCOUNT_TIMEOUT_S = 5                 # chú thích\n", "ACCOUNT_TIMEOUT_S"), 5);
+    assert.throws(() => readPyInt("SERPAPI_TIMEOUT_S = 25.5\n", "SERPAPI_TIMEOUT_S"));
+    assert.throws(() => readPyInt("SERPAPI_TIMEOUT_S = 25.5  # x\n", "SERPAPI_TIMEOUT_S"));
+    assert.throws(() => readPyInt("SERPAPI_TIMEOUT_S = 25 * 2\n", "SERPAPI_TIMEOUT_S"));
   });
   test("fetch ném lỗi lạ / không phải hàm → không ném", async () => {
     const r = await tg.searchGoogle({ base: BASE, token: TOKEN, q: "a", fetch: () => { throw new Error("x"); } });
