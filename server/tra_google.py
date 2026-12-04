@@ -48,8 +48,10 @@ THUMB_HOST_SUFFIX = ".gstatic.com"
 _DOT_SEGMENTS = {".", "..", "%2e", "%2e%2e", ".%2e", "%2e."}  # trình duyệt gộp các đoạn này -> đường khác /searches/
 SERPAPI_ACCOUNT_URL = "https://serpapi.com/account.json"
 # Giữ kết quả account.json trong RAM (đợt tra-gg-sau: 600 -> 120 giây): account.json miễn phí và chỉ đọc khi sắp gọi
-# SerpApi thật (≤ 30 lần / giờ theo trần giờ), nên đọc thường hơn không tốn lượt; số lượt tháng lệch so với lượt dùng
-# ngoài máy chủ (bảng điều khiển, máy khác) tối đa 2 phút thay vì 10 phút; vẫn cộng lượt đã gọi từ lúc đọc.
+# SerpApi thật (≤ 30 lần / giờ theo trần giờ, khi đọc thành công; account.json lỗi liên tục thì chưa ghi lượt nào nên
+# mỗi yêu cầu đọc lại, chỉ bị trần IP / phút giới hạn; account.json miễn phí), nên đọc thường hơn không tốn lượt; số lượt
+# tháng lệch so với lượt dùng ngoài máy chủ (bảng điều khiển, máy khác) tối đa 2 phút thay vì 10 phút; vẫn cộng lượt đã
+# gọi từ lúc đọc.
 ACCOUNT_TTL_S = 120
 # Google không có kết quả: SerpApi trả search_metadata.status "Success" + error "Google hasn't returned any results for
 # this query." và search_information.organic_results_state "Fully empty" (https://serpapi.com/api-status-and-error-codes:
