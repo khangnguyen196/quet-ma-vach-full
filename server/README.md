@@ -55,6 +55,7 @@ biến ổ D, `OCR_THREADS` (theo `-Threads`), `CORS_ALLOW_LOCALHOST=1`, rồi c
 `uvicorn app:app --host 127.0.0.1 --port 8765 --workers 1 --no-access-log --no-proxy-headers --limit-concurrency 16`.
 **Chỉ 127.0.0.1** (không 0.0.0.0, không mở ra mạng ngoài). Tắt: Ctrl+C. Kiểm đã tắt:
 `Get-NetTCPConnection -LocalPort 8765 -State Listen` không ra gì.
+Windows báo `CERTIFICATE_VERIFY_FAILED` khi gọi dịch vụ ngoài bằng urllib thì đặt `$env:SSL_CERT_FILE` = đường dẫn `cacert.pem` của certifi trong venv (vd `D:\tmp\may-chu-1\venv\Lib\site-packages\certifi\cacert.pem`) trước khi chạy `chay-thu.ps1` (cũng cần khi thử `AUTH_MODE=supabase` vì `auth.py` dùng urllib).
 
 Thử nhanh: `curl.exe -F "image=@D:\quet-ma-vach-full\test-ocr\photos\8934572260543\front.jpg" http://127.0.0.1:8765/ocr`
 
@@ -228,8 +229,8 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   `TRA_GOOGLE_MONTH_CAP` -> 429 "đã dùng hết lượt tra Google của tháng" (không có `Retry-After`). Đọc account lỗi (mạng,
   hết giờ, mã HTTP khác 200, JSON lạ, thiếu / sai `this_month_usage`) -> 503, KHÔNG gọi tìm kiếm (không biết thì coi như
   hết). Vòng 3: số lượt cộng thêm được chụp lúc BẮT ĐẦU đọc (`MonthGuard.extra_snapshot()`), đọc xong chỉ trừ phần đã có
-  trước lúc đọc, giữ các lượt ghi trong lúc đọc; lượt đang bay lúc đọc có thể bị đếm thiếu tối đa vài lượt, đã chặn bởi
-  trần ngày (25 từ vòng 9; trần ngày chỉ giới hạn phần đếm thiếu này, không thay trần tháng).
+  trước lúc đọc, giữ các lượt ghi trong lúc đọc; lượt đang bay có thể bị đếm thiếu; giới hạn bởi trần giờ 30 và trần
+  ngày (25); mỗi lần đọc lại account.json (10 phút) đưa số về đúng.
 - **Bộ nhớ đệm, trần giờ / ngày, số đọc account đều trong RAM**: tối đa 500 câu, giữ `TRA_GOOGLE_CACHE_DAYS` ngày; máy
   chủ ngủ (scale về 0) / khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt giờ / ngày về 0; trần tháng vẫn đúng vì đọc
   lại account). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu cùng `q` tới cùng lúc khi chưa có trong bộ

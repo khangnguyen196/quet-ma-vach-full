@@ -251,7 +251,8 @@ Thiếu khóa thì máy chủ vẫn chạy, `/ocr` không đổi, `/tra-google` 
    - (Tùy chọn, chỉ khi muốn khác mặc định; Source = Manual entry, số nguyên ≥ 1, sai thì máy chủ không khởi động):
      `TRA_GOOGLE_PER_HOUR` (mặc định 30 lượt / giờ cả máy chủ), `TRA_GOOGLE_PER_DAY` (mặc định 25 lượt / ngày UTC từ vòng 9 của đợt ocr-kwe-gg; không bảo vệ hạn mức tháng),
      `TRA_GOOGLE_MONTH_CAP` (mặc định 200 = 80% của 250; máy chủ đọc số lượt tháng của SerpApi qua account API miễn phí).
-     Không cần đặt gì thêm thì bỏ qua.
+     Không cần đặt gì thêm thì bỏ qua. Nếu đã đặt biến `TRA_GOOGLE_PER_DAY=6` trước đó (theo bản cũ) thì xóa biến đó
+     hoặc đổi thành 25; biến đã đặt thắng mặc định mới.
    - Giữ **CPU and Memory** = 1 CPU core, 2 Gi. **Save** → **Create** (tạo revision mới). Scale giữ Min 0, Max 1 (trần
      lượt đếm trong RAM chỉ đúng khi 1 bản chạy).
 3. **Application** → **Revisions and replicas**: revision mới **Provisioned** + **Running** (hoặc "Scale to 0"); revision

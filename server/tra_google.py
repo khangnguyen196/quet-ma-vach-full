@@ -214,7 +214,7 @@ class MonthGuard:
 
     Vòng 3: app chụp extra_snapshot() lúc BẮT ĐẦU đọc account.json rồi set_usage(usage, since=snapshot): chỉ bỏ phần
     cộng thêm đã có trước lúc đọc (account.json đã tính), giữ các lượt ghi trong lúc đang đọc. Lượt đang bay (đã ghi
-    trước lúc đọc nhưng SerpApi chưa kịp đếm) có thể bị đếm thiếu tối đa vài lượt: đã chặn bởi trần ngày."""
+    trước lúc đọc nhưng SerpApi chưa kịp đếm) có thể bị đếm thiếu tối đa vài lượt: giới hạn bởi trần giờ 30 và trần ngày 25."""
 
     def __init__(self, cap: int, ttl_s: float = ACCOUNT_TTL_S, clock=time.monotonic):
         self.cap = cap
