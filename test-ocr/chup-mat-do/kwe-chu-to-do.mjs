@@ -436,11 +436,11 @@ function gatePhase({ overwrite }) {
   return { out, products, codes, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, e4t, e4ant };
 }
 
-export async function doMeasure({ overwrite = false } = {}) {
+export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
   // mọi cổng mã 3 xong rồi mới chạy cách mới; lỗi bất kỳ trong phần cổng → mã 3
   let g;
   try {
-    g = gatePhase({ overwrite });
+    g = gate({ overwrite });
   } catch (e) {
     console.error(`Lỗi trước khi chạy cách mới: ${e?.message ?? e}`);
     return 3;
