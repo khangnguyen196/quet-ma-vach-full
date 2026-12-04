@@ -82,6 +82,8 @@ class QueryError(ValueError):
 # giả). Danh sách CỐ ĐỊNH; tên KHÔNG BAO GIỜ lấy từ str(e) / e.reason / thân phản hồi (có thể chứa URL có khóa).
 # Không đổi phản hồi lỗi (kind / mã HTTP / ma / Retry-After / câu).
 LOG_NAMES = ("ssl", "timeout", "network", "json", "field", "other", "http_other")  # + http_<100–599>
+# [0-9] (không dùng \d: \d của re nhận cả chữ số Unicode như "١٠٠"); fullmatch nên không nhận "\n" ở cuối.
+_HTTP_NAME_RE = re.compile(r"http_[1-5][0-9][0-9]")
 
 
 def http_log_name(status) -> str:
@@ -92,13 +94,11 @@ def http_log_name(status) -> str:
 
 
 def safe_log_name(name) -> str:
-    """Tên thuộc danh sách cố định thì giữ, còn lại "other"."""
+    """Tên thuộc danh sách cố định hoặc "http_<100–599>" (đúng 3 chữ số ASCII) thì giữ, còn lại "other"."""
     if name in LOG_NAMES:
         return name
-    if isinstance(name, str) and len(name) == 8 and name.startswith("http_") and name[5:].isdigit():
-        code = int(name[5:])
-        if 100 <= code <= 599:
-            return name
+    if isinstance(name, str) and _HTTP_NAME_RE.fullmatch(name):
+        return name
     return "other"
 
 
