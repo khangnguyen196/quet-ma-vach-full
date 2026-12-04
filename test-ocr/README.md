@@ -592,6 +592,8 @@ Kết quả `may-chu-loc` (vòng 3, `--do-cach` ở 5c8cb4a, kiểm chéo (0)–
 
 Kết quả `lens` (mức (b), 42.207 ảnh, CLIP ViT-B/32 fp32 · cat, chỉ mục int8 22.285.296 B, R6 p95 294,5 ms): 9.512 cách, **0 cách đạt** (42 cách qua R1–R7 đều bằng nền; cách hơn nền đều trượt R1 + R2 + giữ riêng). Ở 14 ô nửa chỉnh (7 ảnh × 2 điều kiện OFF, mẫu nhỏ, chỉ tham khảo): mọi cách đưa trong 5 lên 12 / 14 (164 cách) làm vị trí 1 tụt còn 0, 2 hoặc 4; các cách nâng vị trí 1 lên 8 / 14 (11 cách) chỉ nhờ 1 ảnh và làm mất vị trí 1 ở A / B (trượt R1). A / B = 30 ảnh × 2 bộ chữ = 60 ca (120 ô), 29 / 30 ảnh bị ẩn mã đúng (chống ăn gian), nên ở A / B tín hiệu ảnh gần như chỉ có thể làm hại. Không đổi app / máy chủ. Chi tiết: PLAN.md mục 8, đợt `lens`.
 
+Đợt `kwe-sua-2` (04/12/2026): khung đo `node test-ocr/chup-mat-do/kwe-sua-2-do.mjs --kiem | --do [--ghi-de]` so các cách M1–M6 (`mMethods` của `src/keywords.js`: bỏ chữ rác bao bì, dòng / mảnh logo ngắn ở nửa trên, ưu tiên dòng tiếng Anh, mảnh ngắn cạnh chữ không La-tinh) với K2 trang Tra Google trên 60 ca cũ + 3 ca thật (`tests/fixtures/kwe-vifon.json` dựng tay, `kwe-chorokwon.json` / `kwe-coop.json` OCR R1 thật trên máy). Luật chốt trước `kwe-sua-2-luat.md` (commit 794f7e9, sha256 kiểm trong khung đo, cổng mã 3); ra `D:\tmp\kwe-sua-2\ket-qua\kwe-sua-2-do.json`; không mạng / SerpApi. Test `test/kwe-sua-2-do.test.mjs`.
+
 ---
 
 # Phần F – Thử nhiều model OCR cho "chụp mặt trước" (đợt `ocr-mat`)
