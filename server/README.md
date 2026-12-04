@@ -272,7 +272,7 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
 - Test: `tests/test_tra_google.py` (SerpApi GIẢ, đồng hồ giả, không mạng; vòng 3 thêm 2 yêu cầu song song với account
   giả chậm: trần ngày / người / tháng = 1 lượt, chỉ 1 lần đọc account; đợt `tra-gg-sau` thêm NFC, hết giờ 25, giữ
   account 120 giây) và `tests/test_tra_google_log_name.py` (đợt `tra-gg-sau`: tên loại lỗi trong nhật ký cho cả đường
-  account và đường tìm, phản hồi lỗi bằng bảng cũ, nhật ký không có khóa / token / email / q / URL).
+  account và đường tìm, phản hồi lỗi bằng bảng cũ (trừ câu hết giờ 15 → 25 giây), nhật ký không có khóa / token / email / q / URL).
 - **Chạy thử trên máy KHÔNG có khóa** (đợt `ocr-kwe-gg` vòng 3): `$env:AUTH_MODE="off"; powershell -ExecutionPolicy Bypass
   -File server\chay-thu.ps1 -NoEnvFile` (`-NoEnvFile` BẮT BUỘC khi muốn chắc không có khóa: `server\.env` có thể đã có
   `SERPAPI_KEY`; kiểm dòng in `AUTH_MODE=off`). `/tra-google` khi đó trả 503 `no_key`, không gọi SerpApi.

@@ -82,7 +82,8 @@ class QueryError(ValueError):
 # ---------------- tên loại lỗi cho nhật ký (đợt tra-gg-sau) ----------------
 # Chỉ để ghi nhật ký (phân biệt lỗi chứng chỉ SSL / hết giờ / mạng / mã HTTP / JSON / trường lạ mà không cần khóa
 # giả). Danh sách CỐ ĐỊNH; tên KHÔNG BAO GIỜ lấy từ str(e) / e.reason / thân phản hồi (có thể chứa URL có khóa).
-# Không đổi phản hồi lỗi (kind / mã HTTP / ma / Retry-After / câu).
+# Không đổi phản hồi lỗi (kind / mã HTTP / ma / Retry-After / câu), trừ câu hết giờ nêu số giây theo SERPAPI_TIMEOUT_S
+# (15 → 25, đợt tra-gg-sau).
 LOG_NAMES = ("ssl", "timeout", "network", "json", "field", "other", "http_other")  # + http_<100–599>
 # [0-9] (không dùng \d: \d của re nhận cả chữ số Unicode như "١٠٠"); fullmatch nên không nhận "\n" ở cuối.
 _HTTP_NAME_RE = re.compile(r"http_[1-5][0-9][0-9]")
