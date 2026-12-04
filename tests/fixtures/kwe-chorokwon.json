@@ -1,0 +1,176 @@
+{
+ "ghiChu": "Ca thật Chorokwon (đợt kwe-sua-2): OCR R1 rapidocr 3.10.0 (PP-OCRv6 small, không cls) trên máy 127.0.0.1, 04/12/2026; ảnh gửi 960×1280 JPEG chất lượng 0,9 (bản nén lại bằng Pillow từ ảnh gốc 960×1280 ngoài repo, như prepareImage của app: ảnh ≤ 1600 px nên app chỉ mã hóa lại JPEG 0,9). Chỉ chữ + khung (text, score, poly) đúng như máy chủ trả, không sửa chữ; không có ảnh trong repo. Trên điện thoại (ảnh chụp màn hình) dòng cuối đọc '异大 RON TEA', trên máy đọc '异' + 'RON TEA' (2 khung).",
+ "anhGui": {
+  "width": 960,
+  "height": 1280,
+  "origWidth": 960,
+  "origHeight": 1280,
+  "engine": {
+   "name": "rapidocr",
+   "version": "3.10.0",
+   "model": "PP-OCRv6 small det+rec, no cls"
+  }
+ },
+ "nhan": {
+  "thuong_hieu": "Chorokwon",
+  "ten": "Honey Citron Tea",
+  "khoi_luong": "1 kg",
+  "nguon": "câu mong muốn của chủ dự án kiểu 'CHO LOC WON honey citron tea' hoặc 'Chorokwon citron tea'"
+ },
+ "items": [
+  {
+   "text": "←CLOSE-",
+   "score": 0.90932,
+   "poly": [
+    [
+     382,
+     228
+    ],
+    [
+     566,
+     218
+    ],
+    [
+     568,
+     258
+    ],
+    [
+     384,
+     268
+    ]
+   ]
+  },
+  {
+   "text": "CHO",
+   "score": 0.99514,
+   "poly": [
+    [
+     394,
+     659
+    ],
+    [
+     501,
+     661
+    ],
+    [
+     500,
+     711
+    ],
+    [
+     393,
+     709
+    ]
+   ]
+  },
+  {
+   "text": "MADE IN KOREA",
+   "score": 0.99445,
+   "poly": [
+    [
+     213,
+     693
+    ],
+    [
+     359,
+     745
+    ],
+    [
+     349,
+     775
+    ],
+    [
+     203,
+     723
+    ]
+   ]
+  },
+  {
+   "text": "LOC",
+   "score": 0.94496,
+   "poly": [
+    [
+     399,
+     693
+    ],
+    [
+     492,
+     693
+    ],
+    [
+     492,
+     728
+    ],
+    [
+     399,
+     728
+    ]
+   ]
+  },
+  {
+   "text": "WON",
+   "score": 0.98915,
+   "poly": [
+    [
+     395,
+     719
+    ],
+    [
+     489,
+     716
+    ],
+    [
+     490,
+     751
+    ],
+    [
+     396,
+     754
+    ]
+   ]
+  },
+  {
+   "text": "异",
+   "score": 0.63943,
+   "poly": [
+    [
+     210,
+     750
+    ],
+    [
+     450,
+     798
+    ],
+    [
+     431,
+     892
+    ],
+    [
+     192,
+     845
+    ]
+   ]
+  },
+  {
+   "text": "RON TEA",
+   "score": 0.99554,
+   "poly": [
+    [
+     343,
+     853
+    ],
+    [
+     463,
+     873
+    ],
+    [
+     457,
+     911
+    ],
+    [
+     337,
+     891
+    ]
+   ]
+  }
+ ]
+}
