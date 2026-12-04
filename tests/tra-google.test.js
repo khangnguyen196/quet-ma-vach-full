@@ -152,23 +152,45 @@ describe("cleanItems (lọc lại kết quả máy chủ)", () => {
   });
 });
 
-describe("pickKeywords (đúng cách E4 của src/keywords.js)", () => {
+// Đợt kwe-chu-to vòng 2: app đổi từ E4 sang K2 (3 dòng chữ to nhất, giữ dấu + số đo; chọn theo luật L7 của
+// test-ocr/chup-mat-do/kwe-chu-to-luat.md, PLAN.md mục đợt kwe-chu-to).
+describe("pickKeywords (đúng cách K2 của src/keywords.js)", () => {
   const items = [
     { text: "OMACHI", poly: [[10, 10], [410, 10], [410, 50], [10, 50]], score: 0.99 },
     { text: "Mì khoai tây xyzqw", poly: [[10, 70], [410, 70], [410, 110], [10, 110]], score: 0.98 },
     { text: "Khối lượng tịnh 80g", poly: [[10, 130], [410, 130], [410, 170], [10, 170]], score: 0.97 },
   ];
-  test("chữ OCR theo hàng + từ khóa + câu tra = e4Simple", () => {
+  const rowsOf = (it) => t1.rowLineInfo(t1.ocrItems([{ items: it }]));
+  test("hằng KEYWORD_METHOD = K2", () => {
+    assert.equal(tg.KEYWORD_METHOD, "K2");
+  });
+  test("chữ OCR theo hàng + từ khóa + câu tra = kMethods(...).K2", () => {
     const k = tg.pickKeywords(t1, rIndex, items);
-    const rows = t1.rowLineInfo(t1.ocrItems([{ items }]));
-    assert.equal(k.query, kw.e4Simple(t1, rIndex, rows));
-    assert.equal(k.query, "omachi mi khoai tay");
-    assert.deepEqual(k.words, ["omachi", "mi", "khoai", "tay"]);
+    assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(items)).K2);
+    assert.equal(k.query, "OMACHI Mì khoai tây xyzqw 80g");
+    assert.deepEqual(k.words, ["OMACHI", "Mì", "khoai", "tây", "xyzqw", "80g"]);
     assert.equal(k.text, "OMACHI\nMì khoai tây xyzqw\nKhối lượng tịnh 80g");
   });
-  test("không có từ trong từ vựng / rỗng / lạ → câu rỗng, words rỗng, không ném", () => {
-    const k = tg.pickKeywords(t1, rIndex, [{ text: "Zzqxw", poly: [[0, 0], [9, 0], [9, 9], [0, 9]], score: 0.9 }]);
-    assert.deepEqual([k.query, k.words, k.text], ["", [], "Zzqxw"]);
+  test("ca Vifon (fixture dựng tay, items dạng máy chủ): câu giữ dấu, có 70g, ≤ 8 từ", () => {
+    const vifon = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./fixtures/kwe-vifon.json", import.meta.url)), "utf8"));
+    const k = tg.pickKeywords(t1, rIndex, vifon.items);
+    assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(vifon.items)).K2);
+    assert.ok(k.words.includes("70g"), k.query);
+    assert.ok(k.words.includes("Cháo") && k.words.includes("Đông"), k.query);
+    assert.ok(kw.normalize(k.query).split(" ").length <= 8, k.query);
+    assert.deepEqual(k.words, k.query.split(" "));
+  });
+  test("mẫu sai: pickKeywords trả câu E4 thì test đỏ (test bắt được)", () => {
+    const e4 = (it) => kw.e4Simple(t1, rIndex, rowsOf(it));
+    assert.notEqual(e4(items), kw.kMethods(t1, rIndex, rowsOf(items)).K2);
+    const vifon = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./fixtures/kwe-vifon.json", import.meta.url)), "utf8"));
+    assert.ok(!e4(vifon.items).split(" ").includes("70g"));
+  });
+  test("chữ ngoài từ vựng vẫn vào câu (K2 không đòi từ vựng); rỗng / lạ → câu rỗng, words rỗng, không ném", () => {
+    const one = [{ text: "Zzqxw", poly: [[0, 0], [9, 0], [9, 9], [0, 9]], score: 0.9 }];
+    const k = tg.pickKeywords(t1, rIndex, one);
+    assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(one)).K2);
+    assert.deepEqual([k.query, k.words, k.text], ["Zzqxw", ["Zzqxw"], "Zzqxw"]);
     for (const v of [[], null, "x", [null, { text: 5 }]]) {
       const e = tg.pickKeywords(t1, rIndex, v);
       assert.deepEqual([e.query, e.words, e.text], ["", [], ""]);
