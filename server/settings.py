@@ -216,7 +216,8 @@ class Settings:
     tra_google_user_per_hour: int = 10  # lượt tra (không trúng bộ nhớ đệm) mỗi người dùng trong 1 giờ
     tra_google_cache_days: int = 7      # số ngày giữ kết quả trong bộ nhớ đệm RAM (tối đa 500 câu; mất khi máy chủ ngủ)
     # lượt gọi SerpApi THẬT của cả máy chủ trong 1 NGÀY UTC (RAM, mất khi máy chủ ngủ / khởi động lại; lượt lỗi vẫn tính)
-    tra_google_per_day: int = 6
+    # mặc định 25 (vòng 9, chủ dự án nâng từ 6): KHÔNG bảo vệ hạn mức tháng (25 x 30 > 250), trần tháng mới là trần cứng
+    tra_google_per_day: int = 25
     # trần tháng: this_month_usage (account API của SerpApi, miễn phí) + lượt đã gọi từ lúc đọc ≥ số này -> 429
     tra_google_month_cap: int = 200
 
@@ -264,6 +265,6 @@ def load_settings(env=None) -> Settings:
         tra_google_per_hour=_pos_int_named(env, "TRA_GOOGLE_PER_HOUR", 30),
         tra_google_user_per_hour=_pos_int_named(env, "TRA_GOOGLE_USER_PER_HOUR", 10),
         tra_google_cache_days=_pos_int_named(env, "TRA_GOOGLE_CACHE_DAYS", 7),
-        tra_google_per_day=_pos_int_named(env, "TRA_GOOGLE_PER_DAY", 6),
+        tra_google_per_day=_pos_int_named(env, "TRA_GOOGLE_PER_DAY", 25),
         tra_google_month_cap=_pos_int_named(env, "TRA_GOOGLE_MONTH_CAP", 200),
     )
