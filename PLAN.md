@@ -1505,3 +1505,19 @@ Trạng thái: giai đoạn 1 đã lên https://khangnguyen196.github.io/quet-ma
   - 04/12/2026 vòng 6: thủ tục chạy thật một lần; CLAUDE.md sửa câu -NoEnvFile; ngày vòng 5 thống nhất 04/12/2026.
   - 04/12/2026 vòng 7 (quyết định điều phối): tiêu chí chạy thật BẢN CUỐI — Vĩnh Hảo món /\bkhong ga[sz]?\b/ trên chữ giữ khoảng trắng (khongga dính liền khớp "không gây…"); Vissan bỏ "ruoumaiquelo" trước khi tìm "maiquelo" (rượu Mai Quế Lộ là gia vị); Orion giữ; sau vòng 7 không đổi tiêu chí nữa; sha256 script 5872b01548c63c93d282a68a3072336106941282048d34fc89076c103ad9554b.
   - 04/12/2026 vòng 7: thủ tục chạy thật thêm kiểm 3 dòng máy chủ trước khi chạy, chạy lại chỉ khi 0 lượt tính và api_usage không đổi (tối đa 2 lần), ghi số serpapi trước / sau, đối chiếu log / bảng điều khiển SerpApi.
+  - 04/12/2026 vòng 8: thủ tục chạy thật chốt theo gợi ý review vòng 7 (commit ff7a3cd, trước lượt thật): chạy lại chỉ sửa môi trường + chép `chay-that.lan-<n>`; phép kiểm thật là số dòng log "tra-google: serpapi gọi"; hạn chế Vĩnh Hảo "không có ga" / slug "khongga".
+  - Quyết định của chủ dự án (trả lời 04/12/2026): đã điền `SERPAPI_KEY` vào `server/.env` ở thư mục chính; cho chạy thật một lần theo thủ tục (tối đa 5 lượt); trượt vì chất lượng tìm thì vẫn lên main và ghi rõ chưa đạt 3/3; lỗi kỹ thuật thì dừng hỏi.
+  - **Kết quả chạy thật 04/12/2026 vòng 8 (15:21 giờ máy, 08:21 UTC): LỖI KỸ THUẬT, chưa chấm được — ĐẠT 0/3 (0 ảnh được chấm), KHÔNG lên main, dừng hỏi chủ dự án.**
+    - Trước khi chạy: sha256 script `5872b01548c63c93d282a68a3072336106941282048d34fc89076c103ad9554b` (đúng); `api_usage.json` không có khóa serpapi (= 0 lượt 2026-12), sha256 file 3e6da7186468da141e77a8ebbe66db39b3aa9a5cc208cce730caf004d1a7c399. Máy chủ (lệnh chốt, nền, nhật ký `D:\tmp\ocr-kwe-gg\uvicorn-that.txt`) in "Đã đọc file .env (3 biến mới)." và "AUTH_MODE=off"; /health 200 sau 3 giây (catalog không nạp: bình thường trên máy).
+    - `node D:\tmp\ocr-kwe-gg\chay-that.mjs --that` chạy MỘT lần, thoát mã 0 (in ra `D:\tmp\ocr-kwe-gg\chay-that-stdout.txt`):
+
+      | Mã | Câu tra thật | /tra-google | Số mục | Link khớp | Thumb |
+      |---|---|---|---|---|---|
+      | 8934572260543 (Vissan) | vissan lap xuong mai que khoi | 503 `account_error` | 0 | chưa chấm | 0 |
+      | 8936036023633 (Orion) | choco pie orion banh luong | 503 `account_error` | 0 | chưa chấm | 0 |
+      | 8934840000130 (Vĩnh Hảo) | vivant vinh hao nhien nuoc khoang | 503 `account_error` | 0 | chưa chấm | 0 |
+
+    - Cả 3 câu tra trùng bảng đo vòng 2. Nhật ký máy chủ: mỗi ảnh "tra-google: account lỗi" (~0,1 giây sau /ocr), 0 dòng "tra-google: serpapi gọi" → máy chủ KHÔNG gọi tìm kiếm lần nào (đọc account.json trước, lỗi thì 503, đúng thiết kế vòng 2). Lượt script báo 0; serpapi sau = 0; `api_usage.json` sha256 không đổi.
+    - Không chạy lại dù đủ điều kiện "0 lượt + api_usage không đổi": nguyên nhân không thuộc môi trường chạy (uvicorn / cổng / đường dẫn ảnh) mà ở bước đọc account.json của SerpApi (mã HTTP khác 200, hoặc JSON không có `this_month_usage` số nguyên; máy chủ cố ý không ghi câu lỗi gốc). Thường gặp nhất: khóa sai / thừa ký tự / chưa kích hoạt tài khoản. Máy không đọc `.env` nên không phân biệt được → dừng hỏi chủ dự án theo quyết định "lỗi kỹ thuật thì dừng hỏi".
+    - Máy chủ đã tắt ngay sau lần chạy (taskkill PID cổng 8765; cổng không còn nghe). Nhật ký, stdout và 3 JSON không có chuỗi dạng khóa (kiểm bằng đếm, 0). Kết quả chạy thử không key vòng 3 giữ ở `D:\tmp\ocr-kwe-gg\chay-that.chay-thu-vong3`.
+    - Việc chủ dự án tự làm: mở bảng điều khiển SerpApi (Your Account / Api Key), chép lại khóa vào `SERPAPI_KEY=` của `server/.env` (một dòng, không dấu cách / nháy thừa), xem số lượt tháng này vẫn 0; rồi cho chạy lại. Lần sau vẫn theo thủ tục trên (điều phối quyết có tính là lần chạy lại 1/2 của ngoại lệ 0 lượt hay không).
