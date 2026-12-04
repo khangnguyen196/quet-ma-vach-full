@@ -1,6 +1,7 @@
 """Tra Google qua SerpApi cho POST /tra-google (đợt ocr-kwe-gg vòng 1): phần thuần, test được không cần FastAPI.
 
-- normalize_q: chữ thường, gộp khoảng trắng; rỗng / > 200 ký tự / không phải chuỗi -> QueryError (400).
+- normalize_q: chữ thường, gộp khoảng trắng, rồi NFC (đợt tra-gg-sau); rỗng / > 200 ký tự (sau NFC) / không phải chuỗi
+  -> QueryError (400).
 - TtlCache: bộ nhớ đệm trong RAM (tối đa 500 mục, 7 ngày; đồng hồ truyền vào được). Mất khi máy chủ ngủ / khởi động lại.
 - HourLimiter: đếm lượt trong 3.600 giây gần nhất (cửa sổ trượt, RAM), cho trần cả máy chủ và trần mỗi người.
 - UtcDayLimiter: trần ngày UTC cả máy chủ (vòng 2). MonthGuard + read_account_usage: trần tháng qua account.json của
@@ -22,6 +23,7 @@ import math
 import re
 import socket
 import time
+import unicodedata
 import urllib.error
 import urllib.request
 from collections import OrderedDict, deque
@@ -77,10 +79,12 @@ class SerpApiError(Exception):
 
 
 def normalize_q(q) -> str:
-    """Chuỗi -> chữ thường, gộp mọi khoảng trắng thành 1 dấu cách, bỏ 2 đầu. Rỗng / > 200 ký tự / không phải chuỗi -> lỗi."""
+    """Chuỗi -> chữ thường, gộp mọi khoảng trắng thành 1 dấu cách, bỏ 2 đầu, rồi đổi về dạng chuẩn NFC (đợt tra-gg-sau:
+    chữ có dấu dạng tách rời NFD và dạng dựng sẵn NFC ra CÙNG một khóa bộ nhớ đệm / cùng câu gửi SerpApi). Rỗng / > 200
+    ký tự (đếm SAU NFC) / không phải chuỗi -> lỗi."""
     if not isinstance(q, str):
         raise QueryError("Thiếu từ khóa tra cứu (trường \"q\" phải là chữ).")
-    s = " ".join(q.lower().split())
+    s = unicodedata.normalize("NFC", " ".join(q.lower().split()))
     if not s:
         raise QueryError("Từ khóa tra cứu đang trống.")
     if len(s) > MAX_Q_LEN:

@@ -5,7 +5,7 @@
 // - traGoogleUrl(base): <gốc máy chủ OCR>/tra-google.
 // - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách KEYWORD_METHOD (K2: 3 dòng chữ to nhất,
 //   giữ dấu, + số đo) của src/keywords.js (đợt kwe-chu-to thay E4 của đợt ocr-kwe-gg; PLAN.md).
-// - cleanUserQuery(s): câu người dùng sửa (cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
+// - cleanUserQuery(s): câu người dùng sửa (NFC, cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
 // - searchGoogle({ … }): gọi máy chủ, KHÔNG bao giờ ném; lỗi → { ok: false, kind, text } (câu của giao diện).
 // - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy + đường dẫn, cắt chuỗi dài, ≤ 10).
 //
@@ -62,10 +62,12 @@ export function traGoogleUrl(base) {
   return b + "/tra-google";
 }
 
-/** Câu người dùng sửa: gộp khoảng trắng, bỏ 2 đầu, tối đa 200 ký tự; giữ dấu, không ép 8 từ. Không phải chuỗi → "". */
+/** Câu người dùng sửa: đổi về dạng chuẩn NFC (đợt tra-gg-sau: chữ có dấu dạng tách rời NFD, vd dán từ trang khác, thành
+ *  cùng câu với dạng dựng sẵn, máy chủ không coi là câu khác), gộp khoảng trắng, bỏ 2 đầu, tối đa 200 ký tự (đếm sau
+ *  NFC); giữ dấu, không ép 8 từ. Không phải chuỗi → "". */
 export function cleanUserQuery(s) {
   if (typeof s !== "string") return "";
-  return s.replace(/\s+/g, " ").trim().slice(0, USER_QUERY_MAX).trim();
+  return s.normalize("NFC").replace(/\s+/g, " ").trim().slice(0, USER_QUERY_MAX).trim();
 }
 
 /**
