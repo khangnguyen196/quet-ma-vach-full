@@ -166,7 +166,12 @@ def reply_of(r):
     return r.status_code, r.json().get("ma"), r.headers.get("retry-after")
 
 
-# ---------------- phản hồi giữ nguyên (bảng cũ) ----------------
+# ---------------- phản hồi giữ nguyên (bảng cũ; câu hết giờ 15 -> 25 giây là đổi có chủ ý) ----------------
+
+def test_cau_het_gio_chi_doi_so_giay():
+    """Câu hết giờ mới chỉ khác câu cũ ở số giây (15 -> 25), phần chữ còn lại giữ nguyên."""
+    assert NEW_LOI_TIMEOUT_25 == OLD_LOI_TIMEOUT_15.replace("15", "25")
+
 
 @pytest.mark.parametrize("name,opener,_n", NET_CASES + SEARCH_EXTRA, ids=[c[0] for c in NET_CASES + SEARCH_EXTRA])
 def test_tim_phan_hoi_giu_nguyen(name, opener, _n, caplog):
