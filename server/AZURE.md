@@ -296,6 +296,7 @@ sửa biến nào, không thêm `GIT_SHA`):
 2. Bấm **Save as a new revision**. Scale giữ Min 0, Max 1.
 3. **Application** → **Revisions and replicas**: revision mới **Provisioned** + **Running** (hoặc "Scale to 0"); revision
    cũ tự Inactive.
+4. Sau khi Save, mở revision mới, kiểm image đúng tag và 1 vCPU / 2 Gi như mục 4b.
 
 **Kiểm sau khi trỏ**: mở `https://<địa chỉ app>/health` (lần đầu chờ máy chủ thức dậy): `"ok":true`,
 **`"commit":"<7 ký tự>"` đúng tag vừa đặt**, `"catalog":{"loaded":true,…}` như trước. Không cần thử Tra Google bằng

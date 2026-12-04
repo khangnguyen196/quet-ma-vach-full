@@ -197,7 +197,8 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   Đọc `account.json` hết giờ 5 giây (`ACCOUNT_TIMEOUT_S`, vòng 3; hằng số trong `tra_google.py`, không phải biến): cả
   lượt máy chủ khoảng 30 giây (5 + 25), thêm tối đa 5 giây chờ khóa khi một yêu cầu đứng trước đang đọc account; app
   chờ 45 giây (`TRA_GOOGLE_TIMEOUT_MS` của `src/tra-google.js` = 5 + 5 + 25 + 10 dư; test node kiểm app ≥ máy chủ + 10
-  giây). Hết giờ của urllib tính theo từng thao tác mạng nên các số trên là danh nghĩa.
+  giây). Hết giờ của urllib tính theo từng thao tác mạng nên các số trên là danh nghĩa. Mức 45 giây của app chưa tính
+  lúc máy chủ thức dậy khi bấm 'Tra lại' sau khi máy chủ đã ngủ (scale 0); lượt đầu không sao vì /ocr đã đánh thức.
 - `ket_qua`: tối đa 10 mục từ `organic_results`, giữ thứ tự Google. `link` chỉ `http(s)://` (mục có link khác bị bỏ; chuỗi
   có ký tự `\` bị từ chối, vòng 3: `urlsplit` và trình duyệt hiểu tên máy khác nhau);
   `anh_nho` (vòng 3, hướng (b)) chỉ `https://` có tên máy ĐÚNG `serpapi.com` VÀ đường dẫn bắt đầu `/searches/` (ảnh
