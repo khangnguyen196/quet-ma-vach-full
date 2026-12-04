@@ -387,9 +387,10 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
                         try:
                             usage = await run_in_threadpool(tra_google.read_account_usage, st.serpapi_key,
                                                             request.app.state.tra_google_fetch)
-                        except tra_google.AccountError:
-                            # không biết đã dùng bao nhiêu lượt trong tháng -> coi như hết, KHÔNG gọi tìm kiếm
-                            log.warning("tra-google: account lỗi")
+                        except tra_google.AccountError as e:
+                            # không biết đã dùng bao nhiêu lượt trong tháng -> coi như hết, KHÔNG gọi tìm kiếm.
+                            # Nhật ký chỉ có TÊN loại lỗi (danh sách cố định, đợt tra-gg-sau), không câu lỗi gốc.
+                            log.warning("tra-google: account lỗi %s", e.log_name)
                             return tg_error(503, tra_google.MSG_ACCOUNT_ERROR, "account_error")
                         month.set_usage(usage, since=snapshot)
             # vòng 3: sau mọi await, XEM LẠI cả 4 trần rồi ghi lượt ngay; KHÔNG có await nào giữa xem lại và ghi
@@ -407,7 +408,7 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
                                                  request.app.state.tra_google_fetch)
             except tra_google.SerpApiError as e:
                 status, message, retry_after, ma = tra_google.ERROR_REPLIES[e.kind]
-                log.warning("tra-google: serpapi lỗi %s", e.kind)
+                log.warning("tra-google: serpapi lỗi %s %s", e.kind, e.log_name)  # kind + tên loại lỗi (cố định)
                 return tg_error(status, message, ma, {"Retry-After": str(retry_after)} if retry_after else None)
             results = parsed.results
             log.info("tra-google: bỏ %d/%d ảnh nhỏ", parsed.thumbs_dropped, parsed.thumbs_total)  # chỉ số, không URL

@@ -22,6 +22,7 @@ import json
 import math
 import re
 import socket
+import ssl
 import time
 import unicodedata
 import urllib.error
@@ -70,12 +71,78 @@ class QueryError(ValueError):
         self.message = message
 
 
-class SerpApiError(Exception):
-    """Lỗi khi gọi / đọc SerpApi. kind: auth | quota | upstream | timeout | network | bad_json. KHÔNG chứa câu lỗi gốc."""
+# ---------------- tên loại lỗi cho nhật ký (đợt tra-gg-sau) ----------------
+# Chỉ để ghi nhật ký (phân biệt lỗi chứng chỉ SSL / hết giờ / mạng / mã HTTP / JSON / trường lạ mà không cần khóa
+# giả). Danh sách CỐ ĐỊNH; tên KHÔNG BAO GIỜ lấy từ str(e) / e.reason / thân phản hồi (có thể chứa URL có khóa).
+# Không đổi phản hồi lỗi (kind / mã HTTP / ma / Retry-After / câu).
+LOG_NAMES = ("ssl", "timeout", "network", "json", "field", "other", "http_other")  # + http_<100–599>
 
-    def __init__(self, kind: str):
+
+def http_log_name(status) -> str:
+    """Mã HTTP -> "http_<mã>" (số nguyên 100–599), ngoài khoảng / không phải số nguyên -> "http_other"."""
+    if isinstance(status, int) and not isinstance(status, bool) and 100 <= status <= 599:
+        return f"http_{status}"
+    return "http_other"
+
+
+def safe_log_name(name) -> str:
+    """Tên thuộc danh sách cố định thì giữ, còn lại "other"."""
+    if name in LOG_NAMES:
+        return name
+    if isinstance(name, str) and len(name) == 8 and name.startswith("http_") and name[5:].isdigit():
+        code = int(name[5:])
+        if 100 <= code <= 599:
+            return name
+    return "other"
+
+
+class FetchTimeout(TimeoutError):
+    """default_fetch: hết giờ (vẫn là TimeoutError như trước)."""
+
+    log_name = "timeout"
+
+
+class FetchSslError(OSError):
+    """default_fetch: lỗi SSL / chứng chỉ lúc mở hoặc lúc đọc (vẫn là OSError như trước)."""
+
+    log_name = "ssl"
+
+
+class FetchNetworkError(OSError):
+    """default_fetch: lỗi mạng khác (DNS, từ chối kết nối…) (vẫn là OSError như trước)."""
+
+    log_name = "network"
+
+
+def exc_log_name(e: BaseException) -> str:
+    """Lỗi khi gọi mạng -> tên theo LOẠI lỗi (không đọc câu lỗi): ssl | timeout | network | other."""
+    name = getattr(type(e), "log_name", None)
+    if name in ("ssl", "timeout", "network"):
+        return name
+    if isinstance(e, urllib.error.URLError) and not isinstance(e, urllib.error.HTTPError):
+        reason = e.reason
+        if isinstance(reason, ssl.SSLError):
+            return "ssl"
+        if isinstance(reason, (socket.timeout, TimeoutError)):
+            return "timeout"
+        return "network"
+    if isinstance(e, ssl.SSLError):
+        return "ssl"
+    if isinstance(e, (socket.timeout, TimeoutError)):
+        return "timeout"
+    if isinstance(e, OSError):
+        return "network"
+    return "other"
+
+
+class SerpApiError(Exception):
+    """Lỗi khi gọi / đọc SerpApi. kind: auth | quota | upstream | timeout | network | bad_json. KHÔNG chứa câu lỗi gốc.
+    log_name (đợt tra-gg-sau): tên loại lỗi cho nhật ký, thuộc danh sách cố định (safe_log_name)."""
+
+    def __init__(self, kind: str, log_name: str = "other"):
         super().__init__(kind)
         self.kind = kind
+        self.log_name = safe_log_name(log_name)
 
 
 def normalize_q(q) -> str:
@@ -189,26 +256,35 @@ class UtcDayLimiter:
 
 
 class AccountError(Exception):
-    """Không đọc được account.json của SerpApi (mạng, mã HTTP lạ, JSON lạ). KHÔNG chứa câu lỗi gốc."""
+    """Không đọc được account.json của SerpApi (mạng, mã HTTP lạ, JSON lạ). KHÔNG chứa câu lỗi gốc.
+    log_name (đợt tra-gg-sau): tên loại lỗi cho nhật ký, thuộc danh sách cố định (safe_log_name)."""
+
+    def __init__(self, log_name: str = "other"):
+        super().__init__()
+        self.log_name = safe_log_name(log_name)
 
 
 def read_account_usage(api_key: str, fetch=None, timeout: float = ACCOUNT_TIMEOUT_S) -> int:
     """GET account.json (miễn phí, không tính vào lượt tìm theo https://serpapi.com/account-api) -> this_month_usage
-    (số nguyên ≥ 0). Mọi lỗi (kể cả lỗi lạ của hàm gọi) -> AccountError."""
+    (số nguyên ≥ 0). Mọi lỗi (kể cả lỗi lạ của hàm gọi) -> AccountError (log_name: ssl / timeout / network / other khi
+    gọi lỗi, http_<mã> khi mã khác 200, json khi thân không đọc được / quá lớn, field khi thiếu / sai trường)."""
     fetch = fetch or default_fetch
     url = SERPAPI_ACCOUNT_URL + "?" + urlencode({"api_key": api_key})
     try:
         status, body = fetch(url, timeout)
-        if status != 200 or not isinstance(body, (bytes, bytearray)) or len(body) > MAX_RESPONSE_BYTES:
-            raise AccountError()
+    except Exception as e:  # noqa: BLE001 - không biết số lượt thì coi như hết (app trả 503, không gọi tìm kiếm)
+        raise AccountError(exc_log_name(e)) from None
+    if status != 200:
+        raise AccountError(http_log_name(status))
+    if not isinstance(body, (bytes, bytearray)) or len(body) > MAX_RESPONSE_BYTES:
+        raise AccountError("json")
+    try:
         data = json.loads(bytes(body).decode("utf-8"))
-    except AccountError:
-        raise
-    except Exception:  # noqa: BLE001 - không biết số lượt thì coi như hết (app trả 503, không gọi tìm kiếm)
-        raise AccountError() from None
+    except Exception:  # noqa: BLE001
+        raise AccountError("json") from None
     usage = data.get("this_month_usage") if isinstance(data, dict) else None
     if not isinstance(usage, int) or isinstance(usage, bool) or usage < 0:
-        raise AccountError()
+        raise AccountError("field")
     return usage
 
 
@@ -262,7 +338,10 @@ _opener = urllib.request.build_opener(_NoRedirect)
 
 def default_fetch(url: str, timeout: float, opener=None):
     """GET url bằng urllib (KHÔNG đi theo chuyển hướng) -> (mã HTTP, thân bytes, đọc tối đa MAX_RESPONSE_BYTES + 1).
-    Lỗi HTTP / 3xx -> (mã, b""). Hết giờ -> TimeoutError; lỗi mạng khác -> OSError. Không bao giờ ghi URL ra đâu cả."""
+    Lỗi HTTP / 3xx -> (mã, b""). Hết giờ -> FetchTimeout (là TimeoutError); lỗi SSL / chứng chỉ lúc mở hoặc lúc đọc ->
+    FetchSslError (là OSError); lỗi mạng khác -> FetchNetworkError (là OSError). Đợt tra-gg-sau: lớp lỗi con mang tên
+    loại lỗi cho nhật ký, các nhánh except TimeoutError / OSError của nơi gọi không đổi. Lỗi mới KHÔNG kèm câu lỗi gốc
+    (có thể chứa URL có khóa). Không bao giờ ghi URL ra đâu cả."""
     opener = opener or _opener.open
     try:
         with opener(url, timeout=timeout) as resp:
@@ -277,10 +356,16 @@ def default_fetch(url: str, timeout: float, opener=None):
         return int(code), b""
     except urllib.error.URLError as e:
         if isinstance(e.reason, (socket.timeout, TimeoutError)):
-            raise TimeoutError() from None
-        raise OSError() from None
+            raise FetchTimeout() from None
+        if isinstance(e.reason, ssl.SSLError):
+            raise FetchSslError() from None
+        raise FetchNetworkError() from None
     except (socket.timeout, TimeoutError):
-        raise TimeoutError() from None
+        raise FetchTimeout() from None
+    except ssl.SSLError:  # vd lỗi SSL ném thẳng lúc đọc thân (không bọc URLError)
+        raise FetchSslError() from None
+    except OSError:  # lỗi mạng khác ném thẳng (từ chối kết nối, mất kết nối lúc đọc…)
+        raise FetchNetworkError() from None
 
 
 def build_url(q: str, api_key: str) -> str:
@@ -300,23 +385,26 @@ def search_detail(q: str, api_key: str, fetch=None, timeout: float = SERPAPI_TIM
     url = build_url(q, api_key)
     try:
         status, body = fetch(url, timeout)
-    except TimeoutError:
-        raise SerpApiError("timeout") from None
-    except OSError:
-        raise SerpApiError("network") from None
+    except TimeoutError as e:
+        raise SerpApiError("timeout", exc_log_name(e)) from None
+    except OSError as e:
+        raise SerpApiError("network", exc_log_name(e)) from None
     if status in (401, 403):
-        raise SerpApiError("auth")
+        raise SerpApiError("auth", http_log_name(status))
     if status == 429:
-        raise SerpApiError("quota")
+        raise SerpApiError("quota", http_log_name(status))
     if status != 200:
-        raise SerpApiError("upstream")
+        raise SerpApiError("upstream", http_log_name(status))
     if not isinstance(body, (bytes, bytearray)) or len(body) > MAX_RESPONSE_BYTES:
-        raise SerpApiError("bad_json")
+        raise SerpApiError("bad_json", "json")
     try:
         data = json.loads(bytes(body).decode("utf-8"))
     except (ValueError, UnicodeDecodeError):
-        raise SerpApiError("bad_json") from None
-    return parse_detail(data)
+        raise SerpApiError("bad_json", "json") from None
+    try:
+        return parse_detail(data)
+    except SerpApiError as e:  # JSON đọc được nhưng sai dạng (thiếu / sai trường)
+        raise SerpApiError(e.kind, "field") from None
 
 
 # ---------------- đọc kết quả ----------------
