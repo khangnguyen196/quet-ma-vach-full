@@ -1,8 +1,9 @@
 """Đợt tra-gg-sau P3: TÊN loại lỗi trong nhật ký khi đọc account.json / gọi SerpApi lỗi (SerpApi GIẢ, không mạng).
 
 Tên lấy từ danh sách cố định (ssl, timeout, network, http_<mã 100–599>, http_other, json, field, other), KHÔNG bao
-giờ từ str(e) / e.reason / thân phản hồi. Phản hồi lỗi (mã HTTP, "ma", Retry-After, câu loi) giữ NGUYÊN như trước
-đợt này: bảng OLD_* dưới đây ghi lại hành vi cũ (chạy trên code cũ vẫn qua phần phản hồi; chỉ phần tên đỏ)."""
+giờ từ str(e) / e.reason / thân phản hồi. Phản hồi lỗi (mã HTTP, "ma", Retry-After) giữ NGUYÊN như trước đợt này;
+câu loi giữ nguyên, trừ câu hết giờ nêu số giây theo hằng SERPAPI_TIMEOUT_S (15 -> 25). Bảng OLD_* dưới đây ghi cứng
+hành vi cũ (câu chép từ 5bead41), không so với ERROR_REPLIES hiện tại."""
 from __future__ import annotations
 
 import logging
@@ -108,6 +109,24 @@ OLD_SEARCH_KIND = {
     "302": "upstream", "999": "upstream", "json_hong": "bad_json", "qua_lon": "bad_json", "field": "bad_json",
 }
 OLD_ACCOUNT = (503, "account_error", None)  # mọi lỗi account.json
+# Câu `loi` CŨ ghi cứng (ERROR_REPLIES / MSG_ACCOUNT_ERROR của server/tra_google.py ở 5bead41), theo kind.
+OLD_LOI = {
+    "auth": "Dịch vụ tra Google từ chối yêu cầu của máy chủ. Thử lại sau.",
+    "quota": "Dịch vụ tra Google đang hết lượt. Thử lại sau.",
+    "upstream": "Dịch vụ tra Google đang lỗi. Thử lại sau.",
+    "network": "Máy chủ không kết nối được dịch vụ tra Google. Thử lại sau.",
+    "bad_json": "Không đọc được kết quả tra Google. Thử lại sau.",
+}
+# Câu hết giờ cũ (dựng bằng f-string từ SERPAPI_TIMEOUT_S = 15 ở 5bead41), chỉ để ghi lại.
+OLD_LOI_TIMEOUT_15 = "Dịch vụ tra Google không trả lời trong 15 giây. Thử lại sau."
+# Đổi có chủ ý ở đợt tra-gg-sau (15 -> 25 theo SERPAPI_TIMEOUT_S): câu hết giờ hiện tại, ghi cứng.
+NEW_LOI_TIMEOUT_25 = "Dịch vụ tra Google không trả lời trong 25 giây. Thử lại sau."
+OLD_LOI_ACCOUNT = "Không kiểm được số lượt tra Google còn lại của tháng. Thử lại sau."
+
+
+def expected_loi(kind: str) -> str:
+    """Câu loi mong đợi của kind: câu cũ ghi cứng, riêng hết giờ là câu 25 giây (đổi có chủ ý)."""
+    return NEW_LOI_TIMEOUT_25 if kind == "timeout" else OLD_LOI[kind]
 
 
 def fetch_for(path, opener):
@@ -154,7 +173,7 @@ def test_tim_phan_hoi_giu_nguyen(name, opener, _n, caplog):
     caplog.set_level(logging.DEBUG)
     r, _ = run_case("search", opener, caplog)
     assert reply_of(r) == OLD_SEARCH[name]
-    assert r.json()["loi"] == tra_google.ERROR_REPLIES[OLD_SEARCH_KIND[name]][1]
+    assert r.json()["loi"] == expected_loi(OLD_SEARCH_KIND[name])
     assert not leaks(r.text)
 
 
@@ -163,7 +182,7 @@ def test_account_phan_hoi_giu_nguyen(name, opener, _n, caplog):
     caplog.set_level(logging.DEBUG)
     r, _ = run_case("account", opener, caplog)
     assert reply_of(r) == OLD_ACCOUNT
-    assert r.json()["loi"] == tra_google.MSG_ACCOUNT_ERROR
+    assert r.json()["loi"] == OLD_LOI_ACCOUNT
     assert not leaks(r.text)
 
 

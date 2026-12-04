@@ -264,7 +264,8 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   `ssl` (lỗi chứng chỉ / SSL lúc mở hoặc lúc đọc), `timeout`, `network` (DNS, từ chối kết nối…), `http_<mã>` (100–599,
   vd `http_401` khóa sai, `http_429`), `http_other` (mã ngoài khoảng), `json` (thân không đọc được / quá lớn), `field`
   (thiếu / sai trường, vd `this_month_usage`), `other`; vd `tra-google: serpapi lỗi auth http_401`. Tên KHÔNG BAO GIỜ
-  lấy từ câu lỗi (`str(e)`, `e.reason`) hay thân phản hồi. Phản hồi lỗi (mã HTTP, `ma`, `Retry-After`, câu) không đổi.
+  lấy từ câu lỗi (`str(e)`, `e.reason`) hay thân phản hồi. Phản hồi lỗi (mã HTTP, `ma`, `Retry-After`, câu) không đổi, trừ câu hết giờ nêu 25 giây theo hằng
+  (`SERPAPI_TIMEOUT_S`; test ghi cứng câu cũ chép từ 5bead41).
   KHÔNG ghi `q`, URL, khóa, token, email, câu lỗi của urllib / SerpApi. Đếm lượt SerpApi thật = đếm dòng `serpapi gọi`. Phản hồi không bao giờ chứa khóa.
 - Test: `tests/test_tra_google.py` (SerpApi GIẢ, đồng hồ giả, không mạng; vòng 3 thêm 2 yêu cầu song song với account
   giả chậm: trần ngày / người / tháng = 1 lượt, chỉ 1 lần đọc account; đợt `tra-gg-sau` thêm NFC, hết giờ 25, giữ
