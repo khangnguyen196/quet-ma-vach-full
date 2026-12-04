@@ -186,18 +186,40 @@ describe("cleanItems (lọc lại kết quả máy chủ)", () => {
 
 // Đợt kwe-chu-to vòng 2: app đổi từ E4 sang K2 (3 dòng chữ to nhất, giữ dấu + số đo; chọn theo luật L7 của
 // test-ocr/chup-mat-do/kwe-chu-to-luat.md, PLAN.md mục đợt kwe-chu-to).
-describe("pickKeywords (đúng cách K2 của src/keywords.js)", () => {
+// Đợt kwe-sua-2 vòng 2: app đổi từ K2 sang M5 (luật L5 của test-ocr/chup-mat-do/kwe-sua-2-luat.md, --do chọn M5).
+// Các đầu vào cũ dưới đây không có chữ rác bao bì / logo nên M5 ra ĐÚNG câu K2 (test giữ phép so K2, thêm phép so M5).
+describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)", () => {
   const items = [
     { text: "OMACHI", poly: [[10, 10], [410, 10], [410, 50], [10, 50]], score: 0.99 },
     { text: "Mì khoai tây xyzqw", poly: [[10, 70], [410, 70], [410, 110], [10, 110]], score: 0.98 },
     { text: "Khối lượng tịnh 80g", poly: [[10, 130], [410, 130], [410, 170], [10, 170]], score: 0.97 },
   ];
   const rowsOf = (it) => t1.rowLineInfo(t1.ocrItems([{ items: it }]));
-  test("hằng KEYWORD_METHOD = K2", () => {
-    assert.equal(tg.KEYWORD_METHOD, "K2");
+  const m5 = (it) => kw.mMethods(t1, rIndex, kw.geoRows(it)).M5;
+  const fixture = (name) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8"));
+  test("hằng KEYWORD_METHOD = M5", () => {
+    assert.equal(tg.KEYWORD_METHOD, "M5");
   });
-  test("chữ OCR theo hàng + từ khóa + câu tra = kMethods(...).K2", () => {
+  test("3 ca thật (fixture): pickKeywords ra đúng câu M5 (khác K2 ở Chorokwon / Co.op)", () => {
+    const want = {
+      "kwe-vifon.json": ["VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g", "VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g"],
+      "kwe-chorokwon.json": ["CHO LOC WON TEA", "RON TEA KOREA WON LOC CLOSE"],
+      "kwe-coop.json": ["COOP Select Mui Bin Tinh IODIZES REFINED SEA", "Select Mui Bin Tinh COOP"],
+    };
+    for (const [file, [qM5, qK2]] of Object.entries(want)) {
+      const it = fixture(file).items;
+      const k = tg.pickKeywords(t1, rIndex, it);
+      assert.equal(k.query, qM5, file);
+      assert.equal(k.query, m5(it), file);
+      assert.deepEqual(k.words, qM5.split(" "), file);
+      assert.equal(k.text, tg.pickKeywords(t1, rIndex, it, "K2").text, file);
+      // mẫu sai: còn dùng K2 (đường cũ) thì ra câu khác ở Chorokwon / Co.op
+      assert.equal(tg.pickKeywords(t1, rIndex, it, "K2").query, qK2, file);
+    }
+  });
+  test("chữ OCR theo hàng + từ khóa + câu tra = kMethods(...).K2 = mMethods(...).M5", () => {
     const k = tg.pickKeywords(t1, rIndex, items);
+    assert.equal(k.query, m5(items));
     assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(items)).K2);
     assert.equal(k.query, "OMACHI Mì khoai tây xyzqw 80g");
     assert.deepEqual(k.words, ["OMACHI", "Mì", "khoai", "tây", "xyzqw", "80g"]);
@@ -206,6 +228,7 @@ describe("pickKeywords (đúng cách K2 của src/keywords.js)", () => {
   test("ca Vifon (fixture dựng tay, items dạng máy chủ): câu giữ dấu, có 70g, ≤ 8 từ", () => {
     const vifon = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./fixtures/kwe-vifon.json", import.meta.url)), "utf8"));
     const k = tg.pickKeywords(t1, rIndex, vifon.items);
+    assert.equal(k.query, m5(vifon.items));
     assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(vifon.items)).K2);
     assert.ok(k.words.includes("70g"), k.query);
     assert.ok(k.words.includes("Cháo") && k.words.includes("Đông"), k.query);
@@ -221,6 +244,7 @@ describe("pickKeywords (đúng cách K2 của src/keywords.js)", () => {
   test("chữ ngoài từ vựng vẫn vào câu (K2 không đòi từ vựng); rỗng / lạ → câu rỗng, words rỗng, không ném", () => {
     const one = [{ text: "Zzqxw", poly: [[0, 0], [9, 0], [9, 9], [0, 9]], score: 0.9 }];
     const k = tg.pickKeywords(t1, rIndex, one);
+    assert.equal(k.query, m5(one));
     assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(one)).K2);
     assert.deepEqual([k.query, k.words, k.text], ["Zzqxw", ["Zzqxw"], "Zzqxw"]);
     for (const v of [[], null, "x", [null, { text: 5 }]]) {
@@ -240,10 +264,11 @@ describe("pickKeywords (đúng cách K2 của src/keywords.js)", () => {
     ];
     const idf = rIndex.index.idf;
     const vocabWords = (it) => it.flatMap((x) => kw.normalize(x.text).split(" ")).filter((w) => idf.has(w));
-    /** Phép so của test: câu khác rỗng và đúng K2. */
+    /** Phép so của test: câu khác rỗng và đúng K2 (= M5 với đầu vào này). */
     const check = (pick) => {
       const k = pick(strange);
       assert.notEqual(k.query, "");
+      assert.equal(k.query, m5(strange));
       assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(strange)).K2);
     };
     test("đầu vào: không từ nào có trong từ vựng T1; E4 ra câu rỗng", () => {
