@@ -11,7 +11,7 @@
 //
 // Ví dụ:
 //   googleUrl("mì hảo hảo")  → "https://www.google.com/search?q=m%C3%AC%20h%E1%BA%A3o%20h%E1%BA%A3o"
-//   await searchGoogle({ base, token, q: "omachi mi khoai tay" }) → { ok: true, items: [{ title, link, … }], cache: false }
+//   await searchGoogle({ base, token, q: "OMACHI Mì khoai tây 80g" }) → { ok: true, items: [{ title, link, … }], cache: false }
 import { kMethods, ocrText } from "./keywords.js";
 
 /**
