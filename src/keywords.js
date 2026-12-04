@@ -642,20 +642,23 @@ function frameOf(cleaned) {
   return { mid: (minY + maxY) / 2, hmax: Math.max(...cleaned.map((r) => r.h)) };
 }
 
-/** Một đơn vị (hàng hoặc khung đã làm sạch) có phải logo không (luật L4 M2). */
-function isLogoUnit(t1, rIndex, text, conf, minY, maxY, frame) {
+/**
+ * Một đơn vị (hàng hoặc khung đã làm sạch) có phải logo không (luật L4 M2). h = chiều cao của đơn vị: hàng dùng
+ * `h` của hàng (= max chiều cao khung, L4 M1 bước 5), KHÔNG dùng maxY − minY của cả hàng; khung dùng maxY − minY.
+ */
+function isLogoUnit(t1, rIndex, text, conf, minY, maxY, h, frame) {
   const ws = rawWords(t1, rIndex, text).map((t) => t.w);
   if (ws.length < 1 || ws.length > 2 || !ws.every(isLogoWord) || !allUpper(text)) return false;
   const c = Number(conf);
   if (conf != null && Number.isFinite(c) && c < LOGO_MIN_CONF) return false;
-  return (minY + maxY) / 2 <= frame.mid && maxY - minY >= LOGO_H_MIN * frame.hmax;
+  return (minY + maxY) / 2 <= frame.mid && h >= LOGO_H_MIN * frame.hmax;
 }
 
 /** M2: chỉ số các hàng đã làm sạch là dòng logo (trên xuống). */
 export function logoLines(t1, rIndex, cleaned) {
   const frame = frameOf(cleaned);
   if (!frame) return [];
-  return cleaned.flatMap((r, i) => (isLogoUnit(t1, rIndex, r.text, r.conf, r.minY, r.maxY, frame) ? [i] : []));
+  return cleaned.flatMap((r, i) => (isLogoUnit(t1, rIndex, r.text, r.conf, r.minY, r.maxY, r.h, frame) ? [i] : []));
 }
 
 /**
@@ -665,7 +668,7 @@ export function logoLines(t1, rIndex, cleaned) {
 export function logoClusters(t1, rIndex, cleaned) {
   const frame = frameOf(cleaned);
   if (!frame) return [];
-  const pieces = cleaned.flatMap((r) => r.boxes.filter((b) => isLogoUnit(t1, rIndex, b.text, b.score, b.minY, b.maxY, frame)));
+  const pieces = cleaned.flatMap((r) => r.boxes.filter((b) => isLogoUnit(t1, rIndex, b.text, b.score, b.minY, b.maxY, b.maxY - b.minY, frame)));
   const parent = pieces.map((_, i) => i);
   const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
   for (let i = 0; i < pieces.length; i++) {
