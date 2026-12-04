@@ -295,6 +295,9 @@ describe("luật đọc nguồn (L4)", () => {
     assert.ok(sourceProblems(`${BEGIN}\nconst x = "vif${"on"}";\n${END}`).length === 1);
   });
   test("không có ký tự dấu kết hợp viết thẳng trong keywords.js", () => {
-    assert.ok(!/[̀-ͯ]/.test(src));
+    // dải U+0300–U+036F dựng bằng mã số (không viết ký tự dấu kết hợp thẳng vào file test)
+    const combining = new RegExp(`[${String.fromCharCode(0x300)}-${String.fromCharCode(0x36f)}]`);
+    assert.ok(!combining.test(src));
+    assert.ok(combining.test("a" + String.fromCharCode(0x301)), "mẫu sai: chữ có dấu kết hợp bị bắt");
   });
 });

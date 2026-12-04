@@ -8,7 +8,7 @@
 // Ví dụ:
 //   buildQuery(["Mì Khoai-Tây", "mi tôm"])        → "mi khoai tay tom"
 //   e4Simple(t1, rIndex, rows)                    → "omachi mi khoai tay"   (rows = t1.rowLineInfo(...))
-import { cleanQuery } from "./off-search.js";
+import { cleanQuery, isVietSyllable } from "./off-search.js";
 import { pickMeasure } from "./measure.js";
 
 /** Số từ tối đa của câu tra (đếm sau chuẩn hóa). */
@@ -426,3 +426,339 @@ export const k4 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K4;
 export const k5 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K5;
 /** K6 = từ của 2 dòng to nhất, rồi từ E4 chưa có, rồi số đo. */
 export const k6 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K6;
+
+// ==== kwe-sua-2: các cách M* (bắt đầu) ====
+// Đợt kwe-sua-2: sửa K2 cho ảnh thật có chữ rác bao bì / logo nhỏ / dòng tiếng Việt mất dấu. Luật chốt trước:
+// test-ocr/chup-mat-do/kwe-sua-2-luat.md (L4), khung đo test-ocr/chup-mat-do/kwe-sua-2-do.mjs. KHÔNG đổi K1–K6 / E1–E6
+// ở trên; app (src/tra-google.js) vẫn dùng K2 cho tới khi khung đo chọn khác. Không ghi cứng tên hãng / sản phẩm ở
+// phần này (tests/kwe-sua-2.test.js đọc nguồn kiểm).
+//
+// Ví dụ (dòng giả):
+//   geoRows([{ text: "ACME", poly: [[100,20],[300,20],[300,80],[100,80]] }, …])  → hàng có thêm minY / maxY / boxes
+//   mMethods(t1, rIndex, geoRows(items))  → { M1, M2, M3, M4, M5, M6 }  (mỗi cách một câu tra, ≤ 8 từ)
+
+/** M2: khung logo phải cao ≥ chừng này × h của dòng to nhất (sau làm sạch M1). */
+export const LOGO_H_MIN = 0.25;
+/** M3: khoảng hở dọc giữa 2 mảnh logo ≤ chừng này × trung bình h của 2 mảnh. */
+export const LOGO_GAP_MAX = 0.5;
+/** M3: tâm ngang 2 mảnh lệch ≤ chừng này × bề rộng lớn hơn. */
+export const LOGO_DX_MAX = 0.3;
+/** M2 / M3: độ tin tối thiểu của dòng / khung logo (như MIN_CONF của T1). */
+export const LOGO_MIN_CONF = 0.5;
+/** M4: dòng mất dấu khi tỷ lệ từ (không dấu, ngoài từ vựng, là âm tiết Việt) ≥ chừng này. */
+export const LOST_ACCENT_MIN = 0.6;
+/** M4: dòng tiếng Anh khi tỷ lệ từ có trong từ vựng ≥ chừng này. */
+export const ENGLISH_VOCAB_MIN = 0.5;
+/** M5 / M6: mảnh từ ngắn (≤ chừng này chữ cái) cạnh chữ không La-tinh bị bỏ. */
+export const FRAGMENT_LETTERS_MAX = 3;
+
+/** M1 bước 3: tiền tố "nước sản xuất" (dạng normalize). */
+export const ORIGIN_PREFIXES = Object.freeze(["made in", "product of", "produced in"]);
+/** M1 bước 3: tên nước cố định (dạng normalize); khớp cụm dài nhất trước. */
+export const ORIGIN_COUNTRIES = Object.freeze([
+  "republic of korea", "south korea", "korea", "japan", "china", "prc", "p r c", "thailand", "viet nam", "vietnam",
+  "malaysia", "indonesia", "singapore", "philippines", "taiwan", "hong kong", "usa", "u s a", "united states",
+  "america", "australia", "new zealand", "france", "italy", "spain", "germany", "netherlands", "holland", "belgium",
+  "uk", "u k", "united kingdom", "england", "poland", "india",
+]);
+/** M1 bước 4: cụm chữ bao bì (dạng normalize); cụm dài hơn thử trước. */
+export const PKG_JUNK_PHRASES = Object.freeze([
+  "open this side", "xe theo duong nay", "open here", "tear here", "peel here", "cut here", "best before", "use by",
+  "keep refrigerated", "xe tai day", "xe o day", "mo tai day", "mo o day",
+]);
+/** M1 bước 4: từ bao bì (dạng normalize). */
+export const PKG_JUNK_WORDS = Object.freeze([
+  "close", "closed", "open", "opened", "push", "pull", "twist", "peel", "tear", "lift", "recycle", "recyclable",
+]);
+/** M2: từ tiếng Anh / viết tắt không bao giờ là từ logo (từ dừng tiếng Việt thì được, vd "CHO"). */
+export const LOGO_STOP = Object.freeze([
+  "the", "and", "with", "for", "new", "net", "vol", "approx", "gram", "grams", "kcal", "nsx", "hsd", "exp", "mfg",
+  "date", "lot", "www", "com", "http", "https", "pack",
+]);
+const LOGO_STOP_SET = new Set(LOGO_STOP);
+const PKG_WORD_SET = new Set(PKG_JUNK_WORDS);
+const byWordsDesc = (list) => [...list].sort((a, b) => b.split(" ").length - a.split(" ").length); // sort ổn định
+const COUNTRIES_SORTED = byWordsDesc(ORIGIN_COUNTRIES);
+const PKG_PHRASES_SORTED = byWordsDesc(PKG_JUNK_PHRASES);
+
+/** Ký tự chữ / dấu / số được coi là La-tinh (gồm chữ Việt): dải Unicode ghi ở luật L4 M1 bước 2. */
+// Viết bằng mã số (không viết thẳng ký tự dấu kết hợp vào file nguồn).
+export const LATIN_RANGES = Object.freeze([
+  [0x30, 0x39], [0x41, 0x5a], [0x61, 0x7a], [0xc0, 0xd6], [0xd8, 0xf6], [0xf8, 0x24f], [0x300, 0x36f], [0x1e00, 0x1eff],
+]);
+const WORD_CHAR = /[\p{L}\p{M}\p{N}]/u;
+const isLatinChar = (c) => {
+  const cp = c.codePointAt(0);
+  return LATIN_RANGES.some(([a, b]) => cp >= a && cp <= b);
+};
+
+/** Từ chỉ gồm ký tự La-tinh / tiếng Việt / chữ số (ký tự nối - ' ’ . không xét). "异", "꿀", "½" → false. */
+export function isLatinWord(w) {
+  if (typeof w !== "string") return false;
+  for (const c of w) if (WORD_CHAR.test(c) && !isLatinChar(c)) return false;
+  return true;
+}
+
+const hasAccent = (w) => stripAccents(w) !== w;
+
+/** Một hàng từ danh sách khung (đã sắp minX): text / h / conf như rowLineInfo của T1, thêm vị trí. */
+function makeRow(boxes) {
+  const scores = boxes.map((b) => b.score).filter((s) => s != null);
+  return {
+    text: boxes.map((b) => b.text).join(" "),
+    h: Math.max(...boxes.map((b) => b.maxY - b.minY)),
+    conf: scores.length ? scores.reduce((s, x) => s + x, 0) / scores.length : null,
+    minY: Math.min(...boxes.map((b) => b.minY)),
+    maxY: Math.max(...boxes.map((b) => b.maxY)),
+    boxes,
+  };
+}
+
+/**
+ * Khung chữ OCR ([{ text, score, poly }]) → hàng có vị trí. Ghép hàng ĐÚNG như groupRowBoxes của T1 (chồng dọc ≥ 0,5
+ * chiều cao nhỏ hơn) nên text / h / conf trùng rowLineInfo; thêm minY / maxY và boxes ({ text, score, minX, maxX,
+ * minY, maxY }). Đầu vào lạ → [].
+ */
+export function geoRows(items, minOverlap = 0.5) {
+  const boxes = (Array.isArray(items) ? items : [])
+    .filter((it) => it && typeof it.text === "string" && it.text.trim() !== "" && Array.isArray(it.poly) && it.poly.length)
+    .map((it) => {
+      const xs = it.poly.map((p) => p[0]);
+      const ys = it.poly.map((p) => p[1]);
+      return {
+        minX: Math.min(...xs), maxX: Math.max(...xs), minY: Math.min(...ys), maxY: Math.max(...ys),
+        text: it.text.trim(), score: Number.isFinite(it.score) ? it.score : null,
+      };
+    })
+    .sort((a, b) => a.minY - b.minY || a.minX - b.minX);
+  const rows = [];
+  for (const b of boxes) {
+    const row = rows[rows.length - 1];
+    if (row) {
+      const overlap = Math.min(b.maxY, row.maxY) - Math.max(b.minY, row.minY);
+      const h = Math.min(b.maxY - b.minY, row.maxY - row.minY);
+      if (h > 0 && overlap / h >= minOverlap) {
+        row.boxes.push(b);
+        row.minY = Math.min(row.minY, b.minY);
+        row.maxY = Math.max(row.maxY, b.maxY);
+        continue;
+      }
+    }
+    rows.push({ minY: b.minY, maxY: b.maxY, boxes: [b] });
+  }
+  return rows.map((r) => makeRow(r.boxes.sort((a, b) => a.minX - b.minX)));
+}
+
+/** Cụm p (dạng normalize) khớp các từ norms[i..] (nối bằng dấu cách) → vị trí sau cụm, không khớp → -1. */
+function matchAt(norms, i, p) {
+  for (let j = i; j < norms.length; j++) {
+    const s = norms.slice(i, j + 1).join(" ");
+    if (s === p) return j + 1;
+    if (s.length >= p.length) break;
+  }
+  return -1;
+}
+
+/** M1 bước 3: tiền tố nước sản xuất + tên nước bắt đầu ở i → vị trí sau cụm, không có → -1. */
+function originAt(norms, i) {
+  for (const p of ORIGIN_PREFIXES) {
+    const e = matchAt(norms, i, p);
+    if (e < 0) continue;
+    for (const c of COUNTRIES_SORTED) {
+      const e2 = matchAt(norms, e, c);
+      if (e2 > 0) return e2;
+    }
+  }
+  return -1;
+}
+
+/** M1 bước 4: cụm / từ bao bì bắt đầu ở i → vị trí sau, không có → -1. */
+function pkgJunkAt(norms, i) {
+  for (const p of PKG_PHRASES_SORTED) {
+    const e = matchAt(norms, i, p);
+    if (e > 0) return e;
+  }
+  return PKG_WORD_SET.has(norms[i]) ? i + 1 : -1;
+}
+
+/**
+ * M1: làm sạch hàng (luật L4 M1 bước 1–5). Trên danh sách từ của CẢ hàng (từ WORD_RE của từng khung, theo minX): bỏ
+ * từ không La-tinh, cụm "made in / product of / produced in + tên nước", cụm / từ bao bì; opts.fragments (M5 / M6)
+ * thêm: bỏ từ La-tinh ≤ 3 chữ cái đứng ngay cạnh từ không La-tinh. Khung hết từ bị bỏ, hàng dựng lại (h / conf / vị
+ * trí theo khung còn lại), hàng hết khung bị bỏ. Hàng phải có boxes (geoRows).
+ */
+export function cleanRows(rows, { fragments = false } = {}) {
+  const out = [];
+  for (const row of Array.isArray(rows) ? rows : []) {
+    if (!row || !Array.isArray(row.boxes)) continue;
+    const words = [];
+    row.boxes.forEach((b, bi) => {
+      for (const m of String(b.text).matchAll(WORD_RE)) words.push({ w: m[0], n: normalize(m[0]), bi, latin: isLatinWord(m[0]) });
+    });
+    const norms = words.map((x) => x.n);
+    const drop = words.map((x, i) => fragments && x.latin
+      && new RegExp(`^[a-z]{1,${FRAGMENT_LETTERS_MAX}}$`).test(x.n)
+      && ((i > 0 && !words[i - 1].latin) || (i + 1 < words.length && !words[i + 1].latin)));
+    const keep = new Array(words.length).fill(false);
+    for (let i = 0; i < words.length;) {
+      if (drop[i] || !words[i].latin) { i++; continue; }
+      const e = originAt(norms, i);
+      if (e > 0) { i = e; continue; }
+      const e2 = pkgJunkAt(norms, i);
+      if (e2 > 0) { i = e2; continue; }
+      keep[i] = true;
+      i++;
+    }
+    const boxes = [];
+    row.boxes.forEach((b, bi) => {
+      const ws = words.filter((x, k) => x.bi === bi && keep[k]).map((x) => x.w);
+      if (ws.length) boxes.push({ ...b, text: ws.join(" ") });
+    });
+    if (boxes.length) out.push(makeRow(boxes));
+  }
+  return out;
+}
+
+/** Từ logo (M2): normalize có ≥ 3 chữ cái a-z, không chữ số, không thuộc JUNK_EXTRA / LOGO_STOP. */
+export function isLogoWord(w) {
+  if (typeof w !== "string") return false;
+  const n = normalize(w);
+  if (!n || /[0-9]/.test(n)) return false;
+  if (n.replace(/[^a-z]/g, "").length < 3) return false;
+  return !JUNK.has(n) && !LOGO_STOP_SET.has(n);
+}
+
+/** Mọi ký tự chữ viết hoa (có ít nhất 1 chữ). */
+function allUpper(s) {
+  const letters = [...String(s)].filter((c) => /\p{L}/u.test(c));
+  return letters.length > 0 && letters.every((c) => c !== c.toLowerCase());
+}
+
+/** Khung toàn ảnh + hmax của các hàng đã làm sạch: { mid, hmax } (rỗng → null). */
+function frameOf(cleaned) {
+  if (!cleaned.length) return null;
+  const minY = Math.min(...cleaned.map((r) => r.minY));
+  const maxY = Math.max(...cleaned.map((r) => r.maxY));
+  return { mid: (minY + maxY) / 2, hmax: Math.max(...cleaned.map((r) => r.h)) };
+}
+
+/** Một đơn vị (hàng hoặc khung đã làm sạch) có phải logo không (luật L4 M2). */
+function isLogoUnit(t1, rIndex, text, conf, minY, maxY, frame) {
+  const ws = rawWords(t1, rIndex, text).map((t) => t.w);
+  if (ws.length < 1 || ws.length > 2 || !ws.every(isLogoWord) || !allUpper(text)) return false;
+  const c = Number(conf);
+  if (conf != null && Number.isFinite(c) && c < LOGO_MIN_CONF) return false;
+  return (minY + maxY) / 2 <= frame.mid && maxY - minY >= LOGO_H_MIN * frame.hmax;
+}
+
+/** M2: chỉ số các hàng đã làm sạch là dòng logo (trên xuống). */
+export function logoLines(t1, rIndex, cleaned) {
+  const frame = frameOf(cleaned);
+  if (!frame) return [];
+  return cleaned.flatMap((r, i) => (isLogoUnit(t1, rIndex, r.text, r.conf, r.minY, r.maxY, frame) ? [i] : []));
+}
+
+/**
+ * M3: mảnh logo theo từng khung, nối khi hở dọc ≤ LOGO_GAP_MAX × h trung bình VÀ lệch tâm ngang ≤ LOGO_DX_MAX × bề
+ * rộng lớn hơn (bắc cầu). → [[mảnh]] (cụm theo minY nhỏ nhất; trong cụm theo tâm dọc, hòa → minX); mảnh = khung.
+ */
+export function logoClusters(t1, rIndex, cleaned) {
+  const frame = frameOf(cleaned);
+  if (!frame) return [];
+  const pieces = cleaned.flatMap((r) => r.boxes.filter((b) => isLogoUnit(t1, rIndex, b.text, b.score, b.minY, b.maxY, frame)));
+  const parent = pieces.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length; j++) {
+      const a = pieces[i];
+      const b = pieces[j];
+      const gap = Math.max(0, Math.max(a.minY, b.minY) - Math.min(a.maxY, b.maxY));
+      const hMean = (a.maxY - a.minY + b.maxY - b.minY) / 2;
+      const dx = Math.abs((a.minX + a.maxX) / 2 - (b.minX + b.maxX) / 2);
+      if (gap <= LOGO_GAP_MAX * hMean && dx <= LOGO_DX_MAX * Math.max(a.maxX - a.minX, b.maxX - b.minX)) parent[find(i)] = find(j);
+    }
+  }
+  const groups = new Map();
+  pieces.forEach((p, i) => {
+    const k = find(i);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  });
+  const cy = (p) => (p.minY + p.maxY) / 2;
+  return [...groups.values()]
+    .map((g) => g.sort((a, b) => cy(a) - cy(b) || a.minX - b.minX))
+    .sort((a, b) => Math.min(...a.map((p) => p.minY)) - Math.min(...b.map((p) => p.minY))
+      || Math.min(...a.map((p) => p.minX)) - Math.min(...b.map((p) => p.minX)));
+}
+
+/** Bỏ các khung trong tập `drop` khỏi hàng, dựng lại hàng; hàng hết khung bị bỏ. */
+function withoutBoxes(rows, drop) {
+  const out = [];
+  for (const r of rows) {
+    const boxes = r.boxes.filter((b) => !drop.has(b));
+    if (boxes.length) out.push(boxes.length === r.boxes.length ? r : makeRow(boxes));
+  }
+  return out;
+}
+
+/** M4: dòng tiếng Việt mất dấu: ≥ 2 từ (lineWords), tỷ lệ từ không dấu + ngoài từ vựng + là âm tiết Việt ≥ P. */
+export function lostAccentLine(t1, rIndex, row) {
+  const ws = lineWords(t1, rIndex, row);
+  if (ws.length < 2) return false;
+  const idf = rIndex.index.idf;
+  const lost = ws.filter((w) => {
+    const n = normalize(w);
+    return !hasAccent(w) && !idf.has(n) && isVietSyllable(n);
+  }).length;
+  return lost / ws.length >= LOST_ACCENT_MIN;
+}
+
+/** M4: dòng tiếng Anh: ≥ 2 từ, không từ nào có dấu, tỷ lệ từ trong từ vựng ≥ Q, ≥ 1 từ không phải âm tiết Việt. */
+export function englishLine(t1, rIndex, row) {
+  const ws = lineWords(t1, rIndex, row);
+  if (ws.length < 2 || ws.some(hasAccent)) return false;
+  const idf = rIndex.index.idf;
+  const inVocab = ws.filter((w) => idf.has(normalize(w))).length;
+  return inVocab / ws.length >= ENGLISH_VOCAB_MIN && ws.some((w) => !isVietSyllable(normalize(w)));
+}
+
+/** M4: có dòng tiếng Anh VÀ dòng mất dấu → bỏ mọi dòng mất dấu; không thì giữ nguyên. */
+function preferEnglish(t1, rIndex, rows) {
+  const lost = rows.map((r) => lostAccentLine(t1, rIndex, r));
+  if (!lost.some(Boolean) || !rows.some((r) => englishLine(t1, rIndex, r))) return rows;
+  return rows.filter((_, i) => !lost[i]);
+}
+
+/**
+ * Các cách M1–M6 cho một ca (luật L4). rows = geoRows(khung OCR). Số đo = pickMeasure(rows) như K2.
+ * M1 = K2 trên hàng đã làm sạch; M2 = dòng logo đầu câu + 3 dòng to nhất còn lại; M3 = mảnh logo theo khung, ghép dọc;
+ * M4 = M3 + ưu tiên dòng tiếng Anh khi có dòng tiếng Việt mất dấu; M5 = M3, M6 = M4, làm sạch thêm mảnh ngắn cạnh
+ * chữ không La-tinh.
+ */
+export function mMethods(t1, rIndex, rows) {
+  const empty = { M1: "", M2: "", M3: "", M4: "", M5: "", M6: "" };
+  if (!Array.isArray(rows) || !rows.length) return empty;
+  if (rows.some((r) => !r || !Array.isArray(r.boxes))) throw new TypeError("mMethods cần hàng của geoRows (có khung)");
+  const measure = pickMeasure(rows);
+  const big = (rs) => bigLines(t1, rIndex, rs, 3).flatMap((l) => l.words);
+  const wordsOf = (text) => rawWords(t1, rIndex, text).map((t) => t.w);
+  const run = (fragments) => {
+    const cleaned = cleanRows(rows, { fragments });
+    const m1 = buildAccentQuery(big(cleaned), measure);
+    const logo = new Set(logoLines(t1, rIndex, cleaned));
+    const m2 = buildAccentQuery([
+      ...cleaned.filter((_, i) => logo.has(i)).flatMap((r) => wordsOf(r.text)),
+      ...big(cleaned.filter((_, i) => !logo.has(i))),
+    ], measure);
+    const clusters = logoClusters(t1, rIndex, cleaned);
+    const logoWords = clusters.flatMap((c) => c.flatMap((p) => wordsOf(p.text)));
+    const rest = withoutBoxes(cleaned, new Set(clusters.flat()));
+    const m3 = buildAccentQuery([...logoWords, ...big(rest)], measure);
+    const m4 = buildAccentQuery([...logoWords, ...big(preferEnglish(t1, rIndex, rest))], measure);
+    return { m1, m2, m3, m4 };
+  };
+  const a = run(false);
+  const b = run(true);
+  return { M1: a.m1, M2: a.m2, M3: a.m3, M4: a.m4, M5: b.m3, M6: b.m4 };
+}
+// ==== kwe-sua-2: các cách M* (hết) ====
