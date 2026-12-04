@@ -173,6 +173,63 @@ describe("cổng mã 3 siết ở vòng 2", () => {
   });
 });
 
+describe("doMeasure: đường thoát mã 3 (gate giả, đợt tra-gg-sau)", () => {
+  // KHÔNG BAO GIỜ gọi doMeasure khi chưa chắc tham số gate được dùng: bản cũ bỏ qua gate và chạy gatePhase thật
+  // (đọc D:\tmp, git, có thể chạy đo thật). Vì vậy mỗi test kiểm chữ ký trong nguồn TRƯỚC khi gọi; gate giả không
+  // bao giờ trả object dữ liệu (chỉ ném hoặc trả { code }).
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const src = fs.readFileSync(path.join(here, "..", "kwe-chu-to-do.mjs"), "utf8");
+  const requireGateParam = () => {
+    assert.match(src, /export async function doMeasure\(\{ overwrite = false, gate = gatePhase \} = \{\}\)/);
+    assert.match(src, /\n {4}g = gate\(\{ overwrite \}\);\n/);
+  };
+  const quiet = async (fn) => {
+    const err = console.error;
+    const log = console.log;
+    const lines = [];
+    console.error = (...a) => lines.push(a.join(" "));
+    console.log = () => {};
+    try { return { code: await fn(), lines }; } finally { console.error = err; console.log = log; }
+  };
+
+  test("gate ném Error → 3, gate được gọi đúng 1 lần với { overwrite }", async () => {
+    requireGateParam();
+    const calls = [];
+    const gate = (arg) => { calls.push(arg); throw new Error("thiếu ảnh giả"); };
+    const { code, lines } = await quiet(() => khung.doMeasure({ overwrite: true, gate }));
+    assert.equal(code, 3);
+    assert.deepEqual(calls, [{ overwrite: true }]);
+    assert.ok(lines.some((l) => l.includes("thiếu ảnh giả")));
+  });
+  test("gate ném chuỗi / số / null / object không phải Error → 3", async () => {
+    requireGateParam();
+    for (const v of ["chuỗi lỗi", 42, null, undefined, { a: 1 }]) {
+      let n = 0;
+      const gate = () => { n += 1; throw v; };
+      const { code } = await quiet(() => khung.doMeasure({ gate }));
+      assert.equal(code, 3, String(v));
+      assert.equal(n, 1);
+    }
+  });
+  test("gate trả { code: 3 } → 3; overwrite mặc định false", async () => {
+    requireGateParam();
+    const calls = [];
+    const { code } = await quiet(() => khung.doMeasure({ gate: (a) => { calls.push(a); return { code: 3 }; } }));
+    assert.equal(code, 3);
+    assert.deepEqual(calls, [{ overwrite: false }]);
+  });
+  test("gate trả { code: 1 } (đã có file, thiếu --ghi-de) → 1, khác 3", async () => {
+    requireGateParam();
+    const { code } = await quiet(() => khung.doMeasure({ gate: () => ({ code: 1 }) }));
+    assert.equal(code, 1);
+    assert.notEqual(code, 3);
+  });
+  test("mặc định gate = gatePhase (dòng chạy CLI không truyền gate)", () => {
+    requireGateParam();
+    assert.match(src, /code = await doMeasure\(\{ overwrite: argv\.includes\("--ghi-de"\) \}\);/);
+  });
+});
+
 describe("--kiem", () => {
   test("đạt (mã 0)", () => {
     const log = console.log;
