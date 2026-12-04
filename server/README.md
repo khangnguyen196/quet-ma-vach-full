@@ -187,13 +187,17 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   "cache": false }
 ```
 
-- `q` chuẩn hóa: chữ thường, gộp khoảng trắng, bỏ 2 đầu; rỗng / > 200 ký tự / không phải chữ / thiếu / thân không phải
-  JSON object -> 400. Bộ nhớ đệm theo `q` đã chuẩn hóa (`"Mì  HẢO"` và `"mì hảo"` là 1).
+- `q` chuẩn hóa: chữ thường, gộp khoảng trắng, bỏ 2 đầu, rồi đổi về dạng chuẩn NFC (đợt `tra-gg-sau`: chữ có dấu dạng
+  tách rời NFD và dạng dựng sẵn NFC là 1 câu); rỗng / > 200 ký tự (đếm sau NFC) / không phải chữ / thiếu / thân không
+  phải JSON object -> 400. Bộ nhớ đệm theo `q` đã chuẩn hóa (`"Mì  HẢO"` và `"mì hảo"` là 1, bản NFD của `"mì hảo"`
+  cũng là 1). App cũng đổi về NFC trước khi gửi (`cleanUserQuery` của `src/tra-google.js`).
 - Gọi `https://serpapi.com/search.json` bằng `urllib` (thư viện chuẩn), `engine=google`, `gl=vn`, `hl=vi`, `num=10`,
-  `api_key` = `SERPAPI_KEY`, hết giờ 15 giây (`SERPAPI_TIMEOUT_S`), chạy trong threadpool (không chặn `/ocr` / `/health`).
+  `api_key` = `SERPAPI_KEY`, hết giờ 25 giây (`SERPAPI_TIMEOUT_S`; đợt `tra-gg-sau` nâng từ 15 vì lần chạy thật chờ
+  ~14,8 giây), chạy trong threadpool (không chặn `/ocr` / `/health`).
   Đọc `account.json` hết giờ 5 giây (`ACCOUNT_TIMEOUT_S`, vòng 3; hằng số trong `tra_google.py`, không phải biến): cả
-  lượt máy chủ khoảng 20 giây (5 + 15, chưa kể thời gian chờ khóa / threadpool), app chờ khoảng 30 giây
-  (`TRA_GOOGLE_TIMEOUT_MS` của `src/tra-google.js`).
+  lượt máy chủ khoảng 30 giây (5 + 25), thêm tối đa 5 giây chờ khóa khi một yêu cầu đứng trước đang đọc account; app
+  chờ 45 giây (`TRA_GOOGLE_TIMEOUT_MS` của `src/tra-google.js` = 5 + 5 + 25 + 10 dư; test node kiểm app ≥ máy chủ + 10
+  giây). Hết giờ của urllib tính theo từng thao tác mạng nên các số trên là danh nghĩa.
 - `ket_qua`: tối đa 10 mục từ `organic_results`, giữ thứ tự Google. `link` chỉ `http(s)://` (mục có link khác bị bỏ; chuỗi
   có ký tự `\` bị từ chối, vòng 3: `urlsplit` và trình duyệt hiểu tên máy khác nhau);
   `anh_nho` (vòng 3, hướng (b)) chỉ `https://` có tên máy ĐÚNG `serpapi.com` VÀ đường dẫn bắt đầu `/searches/` (ảnh
@@ -218,19 +222,21 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   (`AUTH_MODE=supabase`: thiếu / sai token -> 401) -> đọc `q` -> trần mỗi người `TRA_GOOGLE_USER_PER_HOUR` (chỉ xem) ->
   **bộ nhớ đệm** (trúng thì trả luôn, không tính lượt nào) -> thiếu `SERPAPI_KEY` -> 503 (không gọi gì ra ngoài) -> trần
   giờ cả máy chủ `TRA_GOOGLE_PER_HOUR` (xem) -> trần ngày UTC `TRA_GOOGLE_PER_DAY` (xem) -> đọc `account.json` nếu số cũ
-  quá 10 phút (**khóa** `asyncio.Lock`: chỉ 1 yêu cầu đọc một lúc, vào khóa kiểm lại vì yêu cầu khác có thể vừa đọc xong)
+  quá 2 phút (`ACCOUNT_TTL_S` 120, đợt `tra-gg-sau`; trước 10 phút) (**khóa** `asyncio.Lock`: chỉ 1 yêu cầu đọc một lúc, vào khóa kiểm lại vì yêu cầu khác có thể vừa đọc xong)
   -> **XEM LẠI cả 4 trần** người -> giờ -> ngày -> tháng `TRA_GOOGLE_MONTH_CAP` rồi ghi lượt cả 4 NGAY, không có `await`
   nào ở giữa (nên nhiều yêu cầu cùng lúc không vượt trần; bị chặn ở lần xem lại thì cùng mã / `ma` / `Retry-After` như
   lần xem đầu) -> gọi SerpApi. Trần nào chặn thì không tiêu lượt của trần khác. Lượt gọi SerpApi lỗi vẫn tính vào mọi trần.
 - **Trần tháng** (vòng 2): trang chính thức https://serpapi.com/account-api ghi "Account API is free of charge, and using
   it will not be counted toward your monthly quota." Vì vậy trước lượt gọi thật, máy chủ đọc
   `https://serpapi.com/account.json?api_key=…` (cùng hàm gọi urllib, không theo chuyển hướng, hết giờ 5 giây), lấy
-  `this_month_usage`, giữ 10 phút trong RAM và cộng thêm số lượt đã gọi từ lúc đọc; `this_month_usage` + lượt cộng thêm ≥
+  `this_month_usage`, giữ 2 phút trong RAM (`ACCOUNT_TTL_S` 120, đợt `tra-gg-sau`; trước 10 phút: account.json miễn
+  phí và chỉ đọc khi sắp gọi SerpApi thật nên ≤ 30 lần / giờ, số lệch so với lượt dùng ngoài máy chủ tối đa 2 phút) và
+  cộng thêm số lượt đã gọi từ lúc đọc; `this_month_usage` + lượt cộng thêm ≥
   `TRA_GOOGLE_MONTH_CAP` -> 429 "đã dùng hết lượt tra Google của tháng" (không có `Retry-After`). Đọc account lỗi (mạng,
   hết giờ, mã HTTP khác 200, JSON lạ, thiếu / sai `this_month_usage`) -> 503, KHÔNG gọi tìm kiếm (không biết thì coi như
   hết). Vòng 3: số lượt cộng thêm được chụp lúc BẮT ĐẦU đọc (`MonthGuard.extra_snapshot()`), đọc xong chỉ trừ phần đã có
   trước lúc đọc, giữ các lượt ghi trong lúc đọc; lượt đang bay có thể bị đếm thiếu; giới hạn bởi trần giờ 30 và trần
-  ngày (25); mỗi lần đọc lại account.json (10 phút) đưa số về đúng.
+  ngày (25); mỗi lần đọc lại account.json (2 phút) đưa số về đúng.
 - **Bộ nhớ đệm, trần giờ / ngày, số đọc account đều trong RAM**: tối đa 500 câu, giữ `TRA_GOOGLE_CACHE_DAYS` ngày; máy
   chủ ngủ (scale về 0) / khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt giờ / ngày về 0; trần tháng vẫn đúng vì đọc
   lại account). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu cùng `q` tới cùng lúc khi chưa có trong bộ
@@ -248,16 +254,22 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
 | 429 | `month_cap` | hết trần tháng `TRA_GOOGLE_MONTH_CAP` (không có `Retry-After`) |
 | 500 | `server_error` | lỗi lạ trong máy chủ (log chỉ tên lỗi) |
 | 502 | `upstream` | SerpApi trả 401 / 403 (khóa bị từ chối), 3xx / 5xx / mã lạ, lỗi mạng, JSON lạ (thiếu `organic_results` mà `status` không phải `"Success"`) |
-| 503 | `no_key` / `account_error` / `upstream_quota` / `upstream_timeout` / `auth_error` | thiếu `SERPAPI_KEY`; đọc account.json lỗi / quá 5 giây; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 15 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token (`auth_error`, cả 500 khi cấu hình đăng nhập sai) |
+| 503 | `no_key` / `account_error` / `upstream_quota` / `upstream_timeout` / `auth_error` | thiếu `SERPAPI_KEY`; đọc account.json lỗi / quá 5 giây; SerpApi trả 429 (hết lượt, `Retry-After: 3600`); hết giờ 25 giây (`Retry-After: 30`); Supabase lỗi khi kiểm token (`auth_error`, cả 500 khi cấu hình đăng nhập sai) |
 
 - **Log**: chỉ dòng chung `POST /tra-google <mã> …` (đường dẫn, không query) + `tra-google: serpapi gọi` /
-  `tra-google: cache trúng` / `tra-google: serpapi lỗi <loại>` / `tra-google: lỗi máy chủ <tên lỗi>` /
+  `tra-google: cache trúng` / `tra-google: serpapi lỗi <loại> <tên>` / `tra-google: lỗi máy chủ <tên lỗi>` /
   `tra-google: thiếu SERPAPI_KEY` / `tra-google: chạm trần cả máy chủ` / `tra-google: chạm trần ngày` /
-  `tra-google: chạm trần tháng` / `tra-google: account lỗi` / `tra-google: bỏ <n>/<m> ảnh nhỏ` (vòng 3, chỉ số) /
-  `tra-google: không có organic (không lưu)` (vòng 3). KHÔNG ghi `q`, URL,
-  khóa, câu lỗi của urllib / SerpApi. Đếm lượt SerpApi thật = đếm dòng `serpapi gọi`. Phản hồi không bao giờ chứa khóa.
+  `tra-google: chạm trần tháng` / `tra-google: account lỗi <tên>` / `tra-google: bỏ <n>/<m> ảnh nhỏ` (vòng 3, chỉ số) /
+  `tra-google: không có organic (không lưu)` (vòng 3). `<tên>` (đợt `tra-gg-sau`) = TÊN loại lỗi từ danh sách cố định:
+  `ssl` (lỗi chứng chỉ / SSL lúc mở hoặc lúc đọc), `timeout`, `network` (DNS, từ chối kết nối…), `http_<mã>` (100–599,
+  vd `http_401` khóa sai, `http_429`), `http_other` (mã ngoài khoảng), `json` (thân không đọc được / quá lớn), `field`
+  (thiếu / sai trường, vd `this_month_usage`), `other`; vd `tra-google: serpapi lỗi auth http_401`. Tên KHÔNG BAO GIỜ
+  lấy từ câu lỗi (`str(e)`, `e.reason`) hay thân phản hồi. Phản hồi lỗi (mã HTTP, `ma`, `Retry-After`, câu) không đổi.
+  KHÔNG ghi `q`, URL, khóa, token, email, câu lỗi của urllib / SerpApi. Đếm lượt SerpApi thật = đếm dòng `serpapi gọi`. Phản hồi không bao giờ chứa khóa.
 - Test: `tests/test_tra_google.py` (SerpApi GIẢ, đồng hồ giả, không mạng; vòng 3 thêm 2 yêu cầu song song với account
-  giả chậm: trần ngày / người / tháng = 1 lượt, chỉ 1 lần đọc account).
+  giả chậm: trần ngày / người / tháng = 1 lượt, chỉ 1 lần đọc account; đợt `tra-gg-sau` thêm NFC, hết giờ 25, giữ
+  account 120 giây) và `tests/test_tra_google_log_name.py` (đợt `tra-gg-sau`: tên loại lỗi trong nhật ký cho cả đường
+  account và đường tìm, phản hồi lỗi bằng bảng cũ, nhật ký không có khóa / token / email / q / URL).
 - **Chạy thử trên máy KHÔNG có khóa** (đợt `ocr-kwe-gg` vòng 3): `$env:AUTH_MODE="off"; powershell -ExecutionPolicy Bypass
   -File server\chay-thu.ps1 -NoEnvFile` (`-NoEnvFile` BẮT BUỘC khi muốn chắc không có khóa: `server\.env` có thể đã có
   `SERPAPI_KEY`; kiểm dòng in `AUTH_MODE=off`). `/tra-google` khi đó trả 503 `no_key`, không gọi SerpApi.

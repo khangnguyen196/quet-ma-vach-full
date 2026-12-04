@@ -275,6 +275,36 @@ Thiếu khóa thì máy chủ vẫn chạy, `/ocr` không đổi, `/tra-google` 
 link Google. Lộ khóa: đổi khóa ở trang tài khoản SerpApi (chưa kiểm tên nút trên trang đó), rồi **Settings** →
 **Secrets** → sửa `serpapi-key` và tạo revision mới (Edit and deploy → Create) để máy chủ đọc khóa mới.
 
+### 4d. Trỏ Container App sang tag mới (đợt tra-gg-sau)
+
+Đợt `tra-gg-sau` chỉ đổi mã `/tra-google` của máy chủ: chờ SerpApi 25 giây (trước 15), giữ số lượt tháng đọc từ
+account.json 2 phút (trước 10 phút), chuẩn hóa câu tra về NFC, ghi tên loại lỗi vào nhật ký (vd
+`tra-google: serpapi lỗi auth http_401`, `tra-google: account lỗi ssl`). Không thêm biến môi trường, không đổi trần lượt.
+Máy chủ cũ vẫn chạy được với app mới (app chờ 45 giây, gửi câu NFC), nên khoảng "app mới + máy chủ cũ" không lỗi; chỉ
+chưa có thời gian chờ mới / nhật ký mới.
+
+**Tag** = 7 ký tự đầu mã commit đứng đầu `main` sau khi nhánh `tra-gg-sau` lên main, lấy như mục 4a (Summary của lượt
+**Server image** xanh trên `main`, hoặc trang Packages). Tag chỉ có sau khi workflow chạy xanh nên file này không ghi tag
+thật; tag thật ghi ở PLAN.md, mục đợt `tra-gg-sau`.
+
+**Bước trên Portal** (giao diện mới; secret `serpapi-key`, biến `SERPAPI_KEY` và mọi biến khác GIỮ NGUYÊN, không xóa /
+sửa biến nào, không thêm `GIT_SHA`):
+0. Ghi lại **Image and tag** đang chạy (để quay về): Container App **quet-ma-vach-ocr** → **Application** →
+   **Containers**.
+1. Ngay trên trang **Containers**: sửa ô **Image and tag** thành `khangnguyen196/quet-ma-vach-ocr:<tag ghi ở PLAN.md>`
+   (**Registry login server** vẫn `ghcr.io`, ảnh công khai). CPU / Memory giữ 1 CPU core, 2 Gi.
+2. Bấm **Save as a new revision**. Scale giữ Min 0, Max 1.
+3. **Application** → **Revisions and replicas**: revision mới **Provisioned** + **Running** (hoặc "Scale to 0"); revision
+   cũ tự Inactive.
+
+**Kiểm sau khi trỏ**: mở `https://<địa chỉ app>/health` (lần đầu chờ máy chủ thức dậy): `"ok":true`,
+**`"commit":"<7 ký tự>"` đúng tag vừa đặt**, `"catalog":{"loaded":true,…}` như trước. Không cần thử Tra Google bằng
+lượt thật (mỗi ảnh tốn 1 lượt SerpApi).
+
+**Quay về** (revision mới Failed, `/health` không trả lời hoặc `commit` sai): làm lại bước 1–2 với **Image and tag** =
+tag đã ghi ở bước 0, rồi kiểm `/health` có `"commit"` = tag cũ. Hoặc **Revisions and replicas** → tích revision cũ →
+**Activate**.
+
 ## 5. Tạm tắt
 
 Container App → **Overview** → nút **Stop** (Dừng). Bật lại: **Start**. Khi dừng không có bản nào chạy, không tốn gì.
