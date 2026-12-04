@@ -305,7 +305,7 @@ def create_app(settings: Settings | None = None, engine=None, verifier=None, cat
     async def tra_google_route(request: Request):
         """Tra Google qua SerpApi (đợt ocr-kwe-gg). Thứ tự: giới hạn IP -> kiểm token (như /ocr) -> đọc q -> trần mỗi
         người (chỉ XEM) -> bộ nhớ đệm (trúng thì trả, không tính lượt) -> thiếu khóa? -> trần giờ cả máy chủ -> trần
-        ngày UTC (chỉ XEM) -> đọc account.json nếu hết hạn giữ 10 phút (khóa: 1 yêu cầu đọc một lúc; lỗi -> 503) ->
+        ngày UTC (chỉ XEM) -> đọc account.json nếu hết hạn giữ ACCOUNT_TTL_S (2 phút) (khóa: 1 yêu cầu đọc một lúc; lỗi -> 503) ->
         XEM LẠI 4 trần người / giờ / ngày / tháng rồi ghi lượt cả 4 ngay (không await ở giữa, vòng 3) -> gọi SerpApi
         trong threadpool -> lưu bộ nhớ đệm (trừ [] chưa chắc chắn). Mọi lỗi bắt TẠI ĐÂY (có header CORS); log không
         có q / URL / khóa / câu lỗi gốc, chỉ tên lỗi / số đếm."""

@@ -724,15 +724,15 @@ def test_tran_thang_qua_account_api():
     assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "month_cap"
     assert "đã dùng hết lượt tra Google của tháng" in r.json()["loi"]
     assert r.headers.get("access-control-allow-origin") == ORIGIN
-    assert len(fake.calls) == 2 and len(fake.account_calls) == 1  # account đọc 1 lần, giữ 10 phút
+    assert len(fake.calls) == 2 and len(fake.account_calls) == 1  # account đọc 1 lần, giữ ACCOUNT_TTL_S (2 phút)
     url, timeout = fake.account_calls[0]
     parts = urlsplit(url)
     assert parts.scheme == "https" and parts.hostname == "serpapi.com" and parts.path == "/account.json"
     assert parse_qs(parts.query) == {"api_key": [KEY]}
     # q đã có trong bộ nhớ đệm vẫn trả được
     assert post(app, {"q": "a"}, ip="198.51.100.33").json()["cache"] is True
-    # sau 10 phút đọc lại account (SerpApi đếm lại từ 0 ở kỳ mới) -> được tra tiếp
-    clock.t += 601
+    # sau ACCOUNT_TTL_S đọc lại account (SerpApi đếm lại từ 0 ở kỳ mới) -> được tra tiếp
+    clock.t += tra_google.ACCOUNT_TTL_S + 1
     fake.account = (200, account_body(0))
     assert post(app, {"q": "c"}, ip="198.51.100.32").status_code == 200
     assert len(fake.account_calls) == 2 and len(fake.calls) == 3
