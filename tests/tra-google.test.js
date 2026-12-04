@@ -21,9 +21,12 @@ const rIndex = buildRankIndex(t1, catalog.products);
 const BASE = "https://may-chu.example.test";
 const TOKEN = "token-gia-cho-test";
 
-/** Đọc hằng số nguyên "NAME = <số>" (đầu dòng, sau số chỉ có khoảng trắng / chú thích #) trong mã Python; không có → ném. */
+/**
+ * Đọc hằng số nguyên "NAME = <số>" (đầu dòng, sau số chỉ có dấu cách / tab rồi chú thích # hoặc hết dòng, trên CÙNG
+ * dòng) trong mã Python; không có → ném.
+ */
 function readPyInt(py, name) {
-  const m = py.match(new RegExp(`^${name} = (\\d+)\\s*(#|$)`, "m"));
+  const m = py.match(new RegExp(`^${name} = (\\d+)[ \\t]*(#|$)`, "m"));
   assert.ok(m, `không tìm thấy dòng "${name} = <số nguyên>" trong server/tra_google.py`);
   return Number(m[1]);
 }
@@ -411,6 +414,12 @@ describe("searchGoogle (fetch giả, không bao giờ ném)", () => {
     assert.throws(() => readPyInt("SERPAPI_TIMEOUT_S = 25.5\n", "SERPAPI_TIMEOUT_S"));
     assert.throws(() => readPyInt("SERPAPI_TIMEOUT_S = 25.5  # x\n", "SERPAPI_TIMEOUT_S"));
     assert.throws(() => readPyInt("SERPAPI_TIMEOUT_S = 25 * 2\n", "SERPAPI_TIMEOUT_S"));
+  });
+  test("hàm đọc hằng máy chủ: chú thích ở dòng SAU số vẫn đọc đúng (chỉ bỏ dấu cách / tab cùng dòng)", () => {
+    // làm chặt (đợt tra-gg-sau vòng 3): regex cũ \s* cũng qua ca này; ca giữ hành vi khi đổi sang [ \t]*
+    assert.equal(readPyInt("X = 25\n# y\n", "X"), 25);
+    assert.equal(readPyInt("X = 25\t# y\n", "X"), 25);
+    assert.throws(() => readPyInt("X = 25.5\n# y\n", "X"));
   });
   test("fetch ném lỗi lạ / không phải hàm → không ném", async () => {
     const r = await tg.searchGoogle({ base: BASE, token: TOKEN, q: "a", fetch: () => { throw new Error("x"); } });
