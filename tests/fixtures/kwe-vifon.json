@@ -1,0 +1,111 @@
+{
+ "ghiChu": "Ca 61 (đợt kwe-chu-to, luật L8): khung dựng tay, không phải đầu ra OCR thật; thứ tự / cỡ chữ suy từ ảnh nhãn Vifon; chữ đúng nguyên văn chủ dự án đưa. Mỗi dòng 1 khung chữ nhật thẳng, score 0,9, các khung không chồng nhau theo trục đứng; chiều cao (px) ghi trong poly.",
+ "nhan": {
+  "thuong_hieu": "VIFON",
+  "ten": "Cháo Nấm Đông Cô",
+  "khoi_luong": "70 g",
+  "nguon": "câu mong muốn của chủ dự án \"VIFON Cháo Nấm Đông Cô 70g\""
+ },
+ "items": [
+  {
+   "text": "Instant Porridge",
+   "score": 0.9,
+   "poly": [
+    [20, 20],
+    [620, 20],
+    [620, 90],
+    [20, 90]
+   ]
+  },
+  {
+   "text": "VIFON With Shiitake Mushroom",
+   "score": 0.9,
+   "poly": [
+    [20, 100],
+    [620, 100],
+    [620, 220],
+    [20, 220]
+   ]
+  },
+  {
+   "text": "Luôn Vi Hôm Nay Tù 1963",
+   "score": 0.9,
+   "poly": [
+    [20, 230],
+    [620, 230],
+    [620, 260],
+    [20, 260]
+   ]
+  },
+  {
+   "text": "Cháo Nm Đông Cô",
+   "score": 0.9,
+   "poly": [
+    [20, 270],
+    [620, 270],
+    [620, 360],
+    [20, 360]
+   ]
+  },
+  {
+   "text": "Chay mn đu dùng đư Net weight:",
+   "score": 0.9,
+   "poly": [
+    [20, 370],
+    [620, 370],
+    [620, 398],
+    [20, 398]
+   ]
+  },
+  {
+   "text": "Khi lung",
+   "score": 0.9,
+   "poly": [
+    [20, 408],
+    [620, 408],
+    [620, 436],
+    [20, 436]
+   ]
+  },
+  {
+   "text": "70g",
+   "score": 0.9,
+   "poly": [
+    [20, 446],
+    [620, 446],
+    [620, 482],
+    [20, 482]
+   ]
+  },
+  {
+   "text": "1995",
+   "score": 0.9,
+   "poly": [
+    [20, 492],
+    [620, 492],
+    [620, 516],
+    [20, 516]
+   ]
+  },
+  {
+   "text": "MMAUTO",
+   "score": 0.9,
+   "poly": [
+    [20, 526],
+    [620, 526],
+    [620, 550],
+    [20, 550]
+   ]
+  },
+  {
+   "text": "ó1",
+   "score": 0.9,
+   "poly": [
+    [20, 560],
+    [620, 560],
+    [620, 580],
+    [20, 580]
+   ]
+  }
+ ]
+}
