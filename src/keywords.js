@@ -430,7 +430,7 @@ export const k6 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K6;
 // ==== kwe-sua-2: các cách M* (bắt đầu) ====
 // Đợt kwe-sua-2: sửa K2 cho ảnh thật có chữ rác bao bì / logo nhỏ / dòng tiếng Việt mất dấu. Luật chốt trước:
 // test-ocr/chup-mat-do/kwe-sua-2-luat.md (L4), khung đo test-ocr/chup-mat-do/kwe-sua-2-do.mjs. KHÔNG đổi K1–K6 / E1–E6
-// ở trên; app (src/tra-google.js) vẫn dùng K2 cho tới khi khung đo chọn khác. Không ghi cứng tên hãng / sản phẩm ở
+// ở trên; app (src/tra-google.js) dùng M5 từ đợt kwe-sua-2 vòng 2 (KEYWORD_METHOD). Không ghi cứng tên hãng / sản phẩm ở
 // phần này (tests/kwe-sua-2.test.js đọc nguồn kiểm).
 //
 // Ví dụ (dòng giả):
