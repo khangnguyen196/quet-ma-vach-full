@@ -236,6 +236,22 @@ def test_ten_http_trong_khoang(status, want):
     assert ei2.value.log_name == want
 
 
+@pytest.mark.parametrize("name,want", [
+    ("http_100", "http_100"), ("http_599", "http_599"), ("http_401", "http_401"),
+    ("http_600", "other"), ("http_099", "other"), ("http_1²3", "other"), ("http_١٠٠", "other"),
+    ("http_1000", "other"), ("http_40", "other"), ("http_401\n", "other"), ("HTTP_401", "other"), (401, "other"),
+])
+def test_safe_log_name_chi_chu_so_ascii(name, want):
+    """http_<mã> chỉ nhận đúng 3 chữ số ASCII 100–599 (chữ số mũ / chữ số Ả Rập -> other, không ném lỗi)."""
+    assert tra_google.safe_log_name(name) == want
+
+
+def test_loi_gan_ten_chu_so_la_thanh_other():
+    assert tra_google.SerpApiError("upstream", "http_1²3").log_name == "other"
+    assert tra_google.SerpApiError("upstream", "http_١٠٠").log_name == "other"
+    assert tra_google.AccountError("http_1²3").log_name == "other"
+
+
 def test_ten_khong_lay_tu_cau_loi():
     """Câu lỗi lạ trông giống tên ("http_401", "ssl") không được chép: tên chỉ theo LOẠI lỗi."""
     with pytest.raises(tra_google.SerpApiError) as ei:
