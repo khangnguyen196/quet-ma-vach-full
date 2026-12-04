@@ -138,9 +138,12 @@ describe("M1: bỏ chữ rác bao bì", () => {
     assert.ok(kw.isLatinWord("Muối") && kw.isLatinWord("CHIN-SU") && kw.isLatinWord("70g"));
     assert.ok(!kw.isLatinWord("异") && !kw.isLatinWord("꿀") && !kw.isLatinWord("½"));
   });
-  test("mẫu sai: bỏ mọi từ sau 'MADE IN' / không tính lại h thì test bắt được", () => {
-    const greedy = (s) => s.replace(/MADE IN \S+ ?/i, "").trim();
-    assert.notEqual(greedy("MADE IN HEAVEN Bánh"), cleanTexts([box("MADE IN HEAVEN Bánh", 0, 0, 600, 60)])[0]);
+  test("mẫu sai chạy qua hàm thật: bỏ mọi từ sau 'MADE IN' / không tính lại h thì test bắt được", () => {
+    // cách sai "bỏ 'MADE IN' + 1 từ bất kỳ" sẽ bỏ HEAVEN; cleanRows thật chỉ bỏ khi từ sau là tên nước
+    const made = (w) => cleanTexts([box(`MADE IN ${w} Bánh`, 0, 0, 600, 60)])[0];
+    assert.equal(made("KOREA"), "Bánh");
+    assert.equal(made("HEAVEN"), "MADE IN HEAVEN Bánh");
+    assert.equal(made("JAPANESE"), "MADE IN JAPANESE Bánh"); // tên nước là cụm từ trọn, không khớp tiền tố "japan"
     const g = geo([box("꿀유자차", 0, 0, 300, 200), box("HONEY TEA", 310, 120, 600, 180)]);
     assert.notEqual(g[0].h, kw.cleanRows(g)[0].h);
   });
@@ -260,6 +263,153 @@ describe("M5 / M6: mảnh ngắn cạnh chữ không La-tinh", () => {
   });
   test("từ dài hơn 3 chữ cái cạnh chữ không La-tinh giữ nguyên", () => {
     assert.deepEqual(cleanTexts([box("꿀 HONEY TEA", 0, 0, 400, 80)], { fragments: true }), ["HONEY TEA"]);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// Vòng 2: KIỂM THÊM, KHÔNG làm cổng (luật 794f7e9 không đổi; khung đo không đọc các test này).
+// Expected tính tay theo luật L4 TRƯỚC khi chạy.
+// ---------------------------------------------------------------------------
+
+/** Chép sâu các khung của một fixture (không sửa fixture đã khóa sha). */
+const copyItems = (items) => JSON.parse(JSON.stringify(items));
+
+/**
+ * Co.op "bản điện thoại" (DỰNG TAY từ fixture máy): dòng 3 đọc "Mui Bin Tinh Sãy l-t" như ảnh chụp màn hình điện
+ * thoại, khung COOP hạ xuống h 70 (y 355–425) thấp hơn dòng IODIZES (78) như trên điện thoại.
+ */
+function coopPhoneItems() {
+  const items = copyItems(FIX.coop.items);
+  items[0].poly = [[69, 355], [316, 355], [316, 425], [69, 425]];
+  items[2].text = "Mui Bin Tinh Sãy l-t";
+  return items;
+}
+
+/**
+ * Chorokwon "bản điện thoại" (DỰNG TAY): "异大 RON TEA" là MỘT khung; khung = hình chữ nhật bao 2 khung máy "异" và
+ * "RON TEA" (x 192–463, y 750–911, h 161; cách dựng tự chọn, điện thoại không cho tọa độ), score 0,9.
+ */
+function chorokwonPhoneItems() {
+  const items = copyItems(FIX.chorokwon.items).filter((it) => it.text !== "异" && it.text !== "RON TEA");
+  items.push({ text: "异大 RON TEA", score: 0.9, poly: [[192, 750], [463, 750], [463, 911], [192, 911]] });
+  return items;
+}
+
+/** L3 (chấm ca thật) viết lại trong test để ghi đạt / trượt; khung đo có bộ chấm riêng (judgeReal). */
+function realPass(name, q) {
+  const T = tokens(q);
+  const has = (w) => T.includes(w);
+  const trio = has("cho") && has("loc") && has("won");
+  const brand = name === "coop" ? has("coop") : trio || has("chorokwon");
+  const junk = T.some((w) => ["close", "korea", "ron", "open", "made"].includes(w)) || (has("won") && !trio);
+  return brand && !junk && T.length >= 1 && T.length <= 8;
+}
+
+const PHONE = {
+  coop: {
+    items: coopPhoneItems,
+    want: {
+      K2: "Select Mui Bin Tinh Sãy IODIZES REFINED SEA",
+      M1: "Select Mui Bin Tinh Sãy IODIZES REFINED SEA",
+      M2: "COOP Select Mui Bin Tinh Sãy IODIZES REFINED",
+      M3: "COOP Select Mui Bin Tinh Sãy IODIZES REFINED",
+      M4: "COOP Select IODIZES REFINED SEA SALT",
+      M5: "COOP Select Mui Bin Tinh Sãy IODIZES REFINED",
+      M6: "COOP Select IODIZES REFINED SEA SALT",
+    },
+    pass: { K2: false, M1: false, M2: true, M3: true, M4: true, M5: true, M6: true },
+  },
+  chorokwon: {
+    items: chorokwonPhoneItems,
+    // hmax = 161 (khung gộp) nên WON (38) / LOC (35) < 0,25 × 161 = 40,25: không còn là logo, chỉ CHO là logo.
+    want: {
+      K2: "RON TEA KOREA WON LOC CLOSE",
+      M1: "RON TEA WON LOC",
+      M2: "CHO RON TEA WON LOC",
+      M3: "CHO RON TEA WON LOC",
+      M4: "CHO RON TEA WON LOC",
+      M5: "CHO TEA WON LOC",
+      M6: "CHO TEA WON LOC",
+    },
+    pass: { K2: false, M1: false, M2: false, M3: false, M4: false, M5: true, M6: true },
+  },
+};
+
+describe("bản điện thoại dựng tay (kiểm thêm, không làm cổng)", () => {
+  test("Co.op điện thoại: COOP (h 70) thấp hơn IODIZES (h 78), dòng 3 có 'Sãy'", () => {
+    const rows = geo(coopPhoneItems());
+    assert.deepEqual(rows.map((r) => [r.text, r.h]), [
+      ["COOP", 70], ["Select", 264], ["Mui Bin Tinh Sãy l-t", 106], ["IODIZES REFINED SEA SALT", 78],
+    ]);
+  });
+  test("Chorokwon điện thoại: '异大 RON TEA' một khung, một hàng riêng", () => {
+    const rows = geo(chorokwonPhoneItems());
+    assert.deepEqual(rows.map((r) => r.text), ["←CLOSE-", "CHO", "MADE IN KOREA WON LOC", "异大 RON TEA"]);
+  });
+  for (const [name, { items, want, pass }] of Object.entries(PHONE)) {
+    test(`${name} điện thoại: K2 + M1…M6 ra câu tính tay, đạt / trượt theo L3`, (t) => {
+      const its = items();
+      const got = { K2: K2(its), ...M(its) };
+      for (const [m, v] of Object.entries(got)) t.diagnostic(`${m}: ${v} (${realPass(name, v) ? "đạt" : "trượt"})`);
+      assert.deepEqual(got, want);
+      assert.deepEqual(Object.fromEntries(Object.entries(got).map(([m, v]) => [m, realPass(name, v)])), pass);
+    });
+  }
+  test("mẫu sai: bộ chấm L3 của test bắt câu thiếu hãng / có từ rác", () => {
+    assert.ok(!realPass("coop", "Select Mui Bin Tinh"));
+    assert.ok(!realPass("chorokwon", "CHO LOC WON RON TEA"));
+    assert.ok(!realPass("chorokwon", "WON TEA"));
+    assert.ok(realPass("chorokwon", "Chorokwon tea"));
+  });
+});
+
+describe("rủi ro đã biết của luật mảnh (M5 / M6)", () => {
+  // rủi ro đã biết: luật mảnh bỏ từ Việt ngắn cạnh chữ Hán / Hàn
+  test("'辣 Mì cay': M1 giữ 'Mì cay', luật mảnh ra 'cay'", () => {
+    const items = [box("辣 Mì cay", 0, 0, 600, 60)];
+    assert.deepEqual(cleanTexts(items), ["Mì cay"]);
+    assert.deepEqual(cleanTexts(items, { fragments: true }), ["cay"]);
+  });
+});
+
+describe("sát ngưỡng (kiểm thêm)", () => {
+  const clusters = (items) => kw.logoClusters(t1, rIndex, kw.cleanRows(geo(items))).map((c) => c.map((p) => p.text));
+  // BIG: dòng to (h 300) để hmax = 300 → mảnh logo cần h ≥ 75; mảnh thử h 80, rộng 100.
+  test("hở dọc đúng 0,5 × h trung bình (40) → nối; 41 → không nối", () => {
+    assert.deepEqual(clusters([box("TOP", 400, 100, 500, 180), box("MID", 400, 220, 500, 300), ...BIG]), [["TOP", "MID"]]);
+    assert.deepEqual(clusters([box("TOP", 400, 100, 500, 180), box("MID", 400, 221, 500, 301), ...BIG]), [["TOP"], ["MID"]]);
+  });
+  test("lệch tâm ngang đúng 0,3 × bề rộng (30) → nối; 31 → không nối", () => {
+    assert.deepEqual(clusters([box("TOP", 400, 100, 500, 180), box("END", 430, 185, 530, 265), ...BIG]), [["TOP", "END"]]);
+    assert.deepEqual(clusters([box("TOP", 400, 100, 500, 180), box("END", 431, 185, 531, 265), ...BIG]), [["TOP"], ["END"]]);
+  });
+  test("h logo đúng 0,25 × hmax (50 / 200) → là logo; 49 → không", () => {
+    assert.equal(M(logoItems(box("ACME", 100, 20, 300, 70))).M2, "ACME Bánh quy bơ Butter Cookies Hương vani");
+    assert.deepEqual(clusters(logoItems(box("ACME", 100, 20, 300, 70))), [["ACME"]]);
+    assert.ok(!tokens(M(logoItems(box("ACME", 100, 20, 300, 69))).M2).includes("acme"));
+    assert.deepEqual(clusters(logoItems(box("ACME", 100, 20, 300, 69))), []);
+  });
+  test("dòng logo (M2) so h của hàng (max chiều cao khung), không so maxY − minY của cả hàng", () => {
+    // Vòng 2 sửa code cho khớp luật L4 (M1 bước 5 định nghĩa h hàng; M2 "h ≥ 0,25 × hmax"): hàng 2 khung lệch dọc
+    // "AAA" + "BBB" có h 40, trải dọc 60; hmax 200 → cần ≥ 50 → KHÔNG là dòng logo (code cũ so 60 nên nhận nhầm).
+    const rows = kw.cleanRows(geo([box("AAA", 100, 100, 200, 140), box("BBB", 220, 120, 320, 160), box("Bánh quy bơ", 50, 300, 700, 500)]));
+    assert.deepEqual(rows.map((r) => [r.text, r.h, r.maxY - r.minY]), [["AAA BBB", 40, 60], ["Bánh quy bơ", 200, 200]]);
+    assert.deepEqual(kw.logoLines(t1, rIndex, rows), []);
+  });
+  test("M4: dòng tiếng Anh NGOÀI 3 dòng to nhất vẫn lên chỗ khi bỏ dòng mất dấu (ghim cách hiểu hiện tại)", () => {
+    // Luật L4 M4: "Xét trên các hàng của '3 dòng to nhất' của M3 … có ≥ 1 dòng tiếng Anh VÀ ≥ 1 dòng mất dấu → bỏ mọi
+    // dòng mất dấu khỏi các hàng của '3 dòng to nhất' (dòng tiếng Anh nhờ vậy lên chỗ)". Code hiểu "các hàng" = MỌI
+    // hàng ứng viên của 3 dòng to nhất (hàng còn lại sau bỏ mảnh logo), không chỉ 3 hàng đang đứng top: dòng tiếng
+    // Anh đứng thứ 4 vẫn bật luật và lên chỗ.
+    const items = [
+      box("Select", 50, 100, 800, 300),
+      box("Mui Bin Tinh", 50, 320, 800, 420),
+      box("Hương vani", 50, 440, 800, 530),
+      box("IODIZES REFINED SEA SALT", 50, 550, 800, 600),
+    ];
+    const m = M(items);
+    assert.equal(m.M3, "Select Mui Bin Tinh Hương vani");
+    assert.equal(m.M4, "Select Hương vani IODIZES REFINED SEA SALT");
   });
 });
 
