@@ -23,7 +23,7 @@ import {
   RULE_FILE as TG_RULE_FILE, RULE_SHA256 as TG_RULE_SHA256, RULE_LECH_FILE, RULE_LECH_SHA256,
 } from "./tra-google-do.mjs";
 import {
-  judgeFull, totalsFull, parseLabelMeasure, measureLabelsFor, ocrShaProblem, readOldOcrSha, labelCountProblem, gateCode,
+  judgeFull, totalsFull, measureLabelsFor, ocrShaProblem, readOldOcrSha, labelCountProblem, gateCode,
   RULE_FILE as KCT_RULE_FILE, RULE_SHA256 as KCT_RULE_SHA256,
 } from "./kwe-chu-to-do.mjs";
 import { toPolyItems, ALL_CODES, PHOTOS, SETS } from "./nang-t1-do.mjs";
@@ -308,7 +308,7 @@ export function kiem() {
       console.log(`      ${name.padEnd(9)} ${j.dat ? "đạt " : "trượt"} ${JSON.stringify(c.truyVan[m])}${j.rac.length ? `  rác: ${j.rac.join(", ")}` : ""}`);
     }
   }
-  console.log(`  (tổng 60 ca GIẢ = K2 cho mọi cách) Chọn giả: ${pickFake.chon} — ${pickFake.lyDo}`);
+  console.log(`  (tổng 60 ca GIẢ = K2 cho mọi cách) Chọn giả (KHÔNG phải kết quả đo): ${pickFake.chon} — ${pickFake.lyDo}`);
   if (fails.length) {
     for (const f of fails) console.error(`LỖI: ${f}`);
     return 1;
@@ -325,6 +325,11 @@ function gitClean() {
   return execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" }).trim() === "";
 }
 
+/** Mã commit đang đo (git rev-parse HEAD), ghi vào file kết quả (trường commit). */
+export function gitHead(cwd = ROOT) {
+  return execFileSync("git", ["rev-parse", "HEAD"], { cwd, encoding: "utf8" }).trim();
+}
+
 /**
  * Phần cổng của --do (L7): mọi kiểm trước khi chạy cách mới. Lỗi bất kỳ ở đây → doMeasure thoát mã 3.
  * → { code } (dừng) hoặc dữ liệu (đi tiếp).
@@ -333,6 +338,8 @@ function gatePhase({ overwrite }) {
   const problem = ruleProblem();
   if (problem) { console.error(problem); return { code: 3 }; }
   if (!gitClean()) { console.error("Worktree chưa sạch (git status --porcelain không rỗng)"); return { code: 3 }; }
+  const commit = gitHead();
+  if (!/^[0-9a-f]{40}$/.test(commit)) { console.error(`git rev-parse HEAD lạ: ${commit}`); return { code: 3 }; }
   const out = path.join(OUT_DIR, OUT_NAME);
   if (fs.existsSync(out) && !overwrite) { console.error(`Đã có ${out} (dùng --ghi-de để ghi đè)`); return { code: 1 }; }
   const fp = fixtureProblem();
@@ -376,7 +383,7 @@ function gatePhase({ overwrite }) {
   const k2t = totalsFull(cases.map((c) => ({ set: c.set, cham: { K2: c.k2Cham } })), "K2");
   const kp = k2Problem(k2t, k2Now, oldK2);
   if (kp) { console.error(kp); return { code: 3 }; }
-  return { out, products, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, k2t };
+  return { out, commit, products, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, k2t };
 }
 
 export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
@@ -389,7 +396,7 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
     return 3;
   }
   if (g.code !== undefined) return g.code;
-  const { out, products, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, k2t } = g;
+  const { out, commit, products, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, k2t } = g;
 
   // từ đây: đã chạy cách mới trên ca thật (TÍNH là đã chạy --do); lỗi → ngoại lệ, mã 1
   console.log("Cổng mã 3 đạt (4 file luật, worktree sạch, 3 fixture, 18 nhãn số đo, sha256 60 file chữ OCR, geoRows = rowsOf, K2 49 / 18 / 4 + câu trùng); bắt đầu chạy M1–M6 trên 60 ca");
@@ -405,6 +412,7 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
   const pick = chooseM(totals, real);
   const doi = Object.fromEntries(METHOD_ORDER.map((m) => [m, changedCases(done, m)]));
   const nNhan = Object.values(mLabels).filter(Boolean).length * 2;
+  console.log(`Commit ${commit}`);
   console.log(`Danh mục ${products.length} sp, bản ẩn ${hiddenProducts.length} sp; ${done.length} ca, ${nNhan} ca có nhãn số đo; K2 chạy lại ${k2t.all} / ${k2t.du.all} / ${k2t.sai.all}`);
   for (const m of ALL_METHODS) {
     const t = totals[m];
@@ -422,6 +430,7 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
   fs.mkdirSync(OUT_DIR, { recursive: true });
   const res = {
     at: new Date().toISOString(),
+    commit,
     luat: {
       file: "test-ocr/chup-mat-do/kwe-sua-2-luat.md", sha256: RULE_SHA256,
       cu: [{ file: "test-ocr/chup-mat-do/kwe-chu-to-luat.md", sha256: KCT_RULE_SHA256 },

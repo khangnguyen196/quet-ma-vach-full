@@ -53,9 +53,13 @@ describe("chấm ca thật (L3) trên chuỗi mẫu", () => {
     assert.equal(judgeReal("coop", "COOP Biển").monAn, true);
     assert.equal(judgeReal("vifon", "VIFON Nấm").monAn, true);
   });
-  test("mẫu sai: chấm theo chuỗi con (không theo từ đứng riêng) thì 'Chorokwon' lẫn 'cho' bị đếm sai (test bắt được)", () => {
-    const substr = (q) => /cho/i.test(q) && /loc/i.test(q) && /won/i.test(q) && !/ron/i.test(q);
-    assert.equal(substr("CHOLOCWON citron"), false); // chuỗi con thấy 'ron' trong 'citron'
+  test("mẫu sai chạy qua judgeReal thật: chấm theo chuỗi con sẽ sai ở các câu này (test bắt được)", () => {
+    // chuỗi con thấy 'ron' trong 'citron' → bộ chấm chuỗi con cho trượt; judgeReal chấm theo từ đứng riêng → đạt
+    assert.deepEqual(judgeReal("chorokwon", "CHO LOC WON citron").rac, []);
+    assert.equal(judgeReal("chorokwon", "CHO LOC WON citron").dat, true);
+    // chuỗi con thấy 'cho' / 'loc' / 'won' trong từ khác → bộ chấm chuỗi con cho có hãng; judgeReal → không có hãng
+    assert.equal(judgeReal("chorokwon", "CHOCOLATE BLOCK WONDER").hang, false);
+    assert.equal(judgeReal("coop", "COOPER Select").hang, false);
     assert.equal(judgeReal("chorokwon", "Chorokwon citron tea").dat, true);
     assert.throws(() => judgeReal("khac", "x"));
   });
@@ -171,9 +175,32 @@ describe("doMeasure: đường thoát mã 3 (gate giả)", () => {
 });
 
 describe("--kiem", () => {
-  test("đạt (mã 0)", () => {
+  test("đạt (mã 0); dòng 'Chọn giả' ghi rõ KHÔNG phải kết quả đo", () => {
     const log = console.log;
-    console.log = () => {};
+    const lines = [];
+    console.log = (...a) => lines.push(a.join(" "));
     try { assert.equal(khung.kiem(), 0); } finally { console.log = log; }
+    const pick = lines.filter((l) => l.includes("Chọn giả"));
+    assert.equal(pick.length, 1);
+    assert.match(pick[0], /Chọn giả \(KHÔNG phải kết quả đo\)/);
+  });
+});
+
+describe("vòng 2: trường commit, import thừa", () => {
+  const src = fs.readFileSync(path.join(here, "..", "kwe-sua-2-do.mjs"), "utf8");
+  test("gitHead ra mã commit 40 ký tự hex", () => {
+    assert.match(khung.gitHead(), /^[0-9a-f]{40}$/);
+  });
+  test("cổng đọc commit sau kiểm worktree sạch (lỗi → mã 3), file kết quả có trường commit", () => {
+    const gate = src.slice(src.indexOf("function gatePhase"), src.indexOf("export async function doMeasure"));
+    const clean = gate.indexOf("gitClean()");
+    const head = gate.indexOf("const commit = gitHead();");
+    assert.ok(clean >= 0 && head > clean, "gitHead sau gitClean trong gatePhase");
+    const bad = gate.split("\n").find((l) => l.includes("/^[0-9a-f]{40}$/.test(commit)"));
+    assert.ok(bad && bad.includes("return { code: 3 };"), "commit lạ → mã 3");
+    assert.match(src, /\n {4}at: new Date\(\)\.toISOString\(\),\n {4}commit,\n/);
+  });
+  test("không import parseLabelMeasure (không dùng)", () => {
+    assert.ok(!src.includes("parseLabelMeasure"));
   });
 });
