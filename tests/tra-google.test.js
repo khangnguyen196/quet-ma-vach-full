@@ -196,6 +196,39 @@ describe("pickKeywords (đúng cách K2 của src/keywords.js)", () => {
       assert.deepEqual([e.query, e.words, e.text], ["", [], ""]);
     }
   });
+  // Lý do: K2 không đòi từ có trong từ vựng danh mục, nên ảnh đọc được chữ (kể cả chữ rác / hàng ngoại tên lạ)
+  // đều ra câu tra và main.js tự gọi /tra-google; "Không rút được từ khóa" chỉ còn khi câu K2 rỗng. E4 cũ trả ""
+  // với đúng đầu vào này (ca trước kia bị chặn). Hành vi CỐ Ý: đổi hành vi này cần chủ dự án quyết
+  // (PLAN.md đợt kwe-chu-to vòng 3).
+  describe("cố ý (đợt kwe-chu-to): chữ ngoài từ vựng danh mục vẫn ra câu tra khác rỗng → app tự tra Google", () => {
+    const strange = [
+      { text: "Hens Whozy", poly: [[10, 10], [410, 10], [410, 60], [10, 60]], score: 0.95 },
+      { text: "Qwzrt Plomb", poly: [[10, 80], [410, 80], [410, 120], [10, 120]], score: 0.93 },
+      { text: "Grubnik Vazzle", poly: [[10, 140], [300, 140], [300, 170], [10, 170]], score: 0.9 },
+    ];
+    const idf = rIndex.index.idf;
+    const vocabWords = (it) => it.flatMap((x) => kw.normalize(x.text).split(" ")).filter((w) => idf.has(w));
+    /** Phép so của test: câu khác rỗng và đúng K2. */
+    const check = (pick) => {
+      const k = pick(strange);
+      assert.notEqual(k.query, "");
+      assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(strange)).K2);
+    };
+    test("đầu vào: không từ nào có trong từ vựng T1; E4 ra câu rỗng", () => {
+      assert.deepEqual(vocabWords(strange), []);
+      assert.equal(kw.e4Simple(t1, rIndex, rowsOf(strange)), "");
+    });
+    test("pickKeywords: câu khác rỗng, = kMethods(...).K2", () => {
+      check((it) => tg.pickKeywords(t1, rIndex, it));
+    });
+    test("mẫu sai: hàm chỉ trả câu khi có ≥ 1 từ trong từ vựng thì phép so đỏ (test bắt được)", () => {
+      const gated = (it) => {
+        const k = tg.pickKeywords(t1, rIndex, it);
+        return vocabWords(it).length > 0 ? k : { ...k, query: "", words: [] };
+      };
+      assert.throws(() => check(gated), assert.AssertionError);
+    });
+  });
 });
 
 describe("searchGoogle (fetch giả, không bao giờ ném)", () => {
