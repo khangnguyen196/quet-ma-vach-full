@@ -292,7 +292,7 @@ def test_parse_google_khong_co_ket_qua_ra_danh_sach_rong():
         assert tra_google.parse_results(data) == []
 
 
-def test_search_goi_dung_tham_so_va_het_gio_15():
+def test_search_goi_dung_tham_so_va_het_gio_25():
     fake = FakeSerp()
     out = tra_google.search("mì hảo hảo", KEY, fetch=fake)
     assert len(out) == 3
@@ -301,7 +301,7 @@ def test_search_goi_dung_tham_so_va_het_gio_15():
     assert parts.scheme == "https" and parts.hostname == "serpapi.com"
     qs = {k: v[0] for k, v in parse_qs(parts.query).items()}
     assert qs == {"engine": "google", "q": "mì hảo hảo", "gl": "vn", "hl": "vi", "num": "10", "api_key": KEY}
-    assert timeout == 15
+    assert timeout == 25  # đợt tra-gg-sau: 15 -> 25 giây
 
 
 @pytest.mark.parametrize("reply,kind", [
@@ -1090,13 +1090,57 @@ def test_http_url_tu_choi_dau_gach_nguoc():
 
 
 def test_doc_account_het_gio_5_giay():
-    assert tra_google.ACCOUNT_TIMEOUT_S == 5 and tra_google.SERPAPI_TIMEOUT_S == 15
+    assert tra_google.ACCOUNT_TIMEOUT_S == 5 and tra_google.SERPAPI_TIMEOUT_S == 25  # đợt tra-gg-sau: 15 -> 25
     fake = FakeSerp(account=(200, account_body(3)))
     assert tra_google.read_account_usage(KEY, fetch=fake) == 3
     assert fake.account_calls[0][1] == 5
     fake2 = FakeSerp()
     assert post(make_tg_app(fake2, Clock()), {"q": "mì"}).status_code == 200
-    assert fake2.account_calls[0][1] == 5 and fake2.calls[0][1] == 15
+    assert fake2.account_calls[0][1] == 5 and fake2.calls[0][1] == 25
+
+
+# ---------------- đợt tra-gg-sau P1 + P4: chờ SerpApi 25 giây, giữ account 120 giây ----------------
+
+def test_search_detail_truyen_het_gio_25_cho_fetch():
+    fake = FakeSerp()
+    tra_google.search_detail("mì", KEY, fake)
+    assert fake.calls[0][1] == 25
+    # câu lỗi hết giờ nêu đúng số giây đang dùng
+    assert "25 giây" in tra_google.ERROR_REPLIES["timeout"][1]
+
+
+def test_month_guard_giu_120_giay():
+    assert tra_google.ACCOUNT_TTL_S == 120
+    clock = Clock(0.0)
+    g = tra_google.MonthGuard(200, clock=clock)  # ttl mặc định = ACCOUNT_TTL_S
+    assert g.ttl_s == 120
+    assert g.needs_refresh()
+    g.set_usage(5)
+    clock.t = 119.0
+    assert not g.needs_refresh()
+    clock.t = 120.0
+    assert g.needs_refresh()
+
+
+def test_app_doc_lai_account_dung_sau_120_giay():
+    clock = Clock(1000.0)
+    fake = FakeSerp(account=(200, account_body(3)))
+    app = make_tg_app(fake, clock)
+    assert app.state.tg_month_guard.ttl_s == 120
+    assert post(app, {"q": "a"}).status_code == 200
+    assert len(fake.account_calls) == 1
+    clock.t = 1119.0
+    assert post(app, {"q": "b"}, ip="198.51.100.31").status_code == 200
+    assert len(fake.account_calls) == 1  # 119 giây: còn giữ
+    clock.t = 1120.0
+    assert post(app, {"q": "c"}, ip="198.51.100.32").status_code == 200
+    assert len(fake.account_calls) == 2  # đúng 120 giây: đọc lại
+    assert len(fake.calls) == 3
+
+
+def test_app_py_van_truyen_account_ttl():
+    src = Path(app_module.__file__).read_text(encoding="utf-8")
+    assert "tra_google.MonthGuard(settings.tra_google_month_cap, tra_google.ACCOUNT_TTL_S, tg_clock)" in src
 
 
 # ---------------- vòng 4: kết quả CUỐI rỗng chỉ lưu khi chắc chắn rỗng (mọi đường) ----------------
