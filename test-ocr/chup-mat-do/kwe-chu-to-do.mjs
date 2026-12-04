@@ -6,8 +6,10 @@
 //                                                                 khoi_luong của truth.csv để kiểm 18 nhãn đọc được)
 //   node test-ocr/chup-mat-do/kwe-chu-to-do.mjs --do [--ghi-de]   60 ca thật (30 ảnh × bộ chữ A / B) + ca 61 Vifon
 //
-// --do: kiểm sha256 3 file luật và worktree sạch, lệch → thoát mã 3; chạy lại E4 (phải 48 / A 24 / B 24, E4-ẩn 46),
-// lệch → thoát mã 3; ghi D:\tmp\kwe-chu-to\ket-qua\kwe-chu-to-do.json (đã có thì dừng, trừ --ghi-de).
+// --do: kiểm sha256 3 file luật (thiếu file cũng là lệch) và worktree sạch, 18 mã có nhãn số đo, sha256 60 file chữ OCR
+// trùng file kết quả đợt ocr-kwe-gg (D:\tmp\ocr-kwe-gg\ket-qua\tra-google-do.json, chỉ đọc), chạy lại E4 (phải 48 /
+// A 24 / B 24, E4-ẩn 46); lệch hoặc lỗi bất kỳ trước khi chạy cách mới → thoát mã 3 (vòng 2). Lỗi sau khi đã chạy
+// K1–K6 trên ca thật → mã 1. Ghi D:\tmp\kwe-chu-to\ket-qua\kwe-chu-to-do.json (đã có thì dừng, trừ --ghi-de).
 // Không gọi SerpApi, máy chủ OCR, Open Food Facts; không mạng.
 import fs from "node:fs";
 import path from "node:path";
@@ -160,12 +162,53 @@ export function chooseK(totals) {
 // Cổng thoát mã 3 (L1, L9)
 // ---------------------------------------------------------------------------
 
-/** sha256 3 file luật; đúng → null, lệch → câu lỗi. Tham số chỉ để test / --kiem. */
-export function ruleProblem({ ruleSha = RULE_SHA256, oldSha = OLD_RULE_SHA256, lechSha = RULE_LECH_SHA256 } = {}) {
-  if (!fs.existsSync(RULE_FILE) || sha256Of(RULE_FILE) !== ruleSha) return "kwe-chu-to-luat.md thiếu hoặc đã bị sửa (sha256 lệch)";
-  if (sha256Of(OLD_RULE_FILE) !== oldSha) return "tra-google-luat.md đã bị sửa (sha256 lệch)";
-  if (!fs.existsSync(RULE_LECH_FILE) || sha256Of(RULE_LECH_FILE) !== lechSha) return "tra-google-luat-lech-1.md thiếu hoặc đã bị sửa (sha256 lệch)";
+/** sha256 3 file luật; đúng → null, thiếu file / lệch → câu lỗi. Tham số (sha, đường dẫn) chỉ để test / --kiem. */
+export function ruleProblem({
+  ruleSha = RULE_SHA256, oldSha = OLD_RULE_SHA256, lechSha = RULE_LECH_SHA256,
+  ruleFile = RULE_FILE, oldFile = OLD_RULE_FILE, lechFile = RULE_LECH_FILE,
+} = {}) {
+  if (!fs.existsSync(ruleFile) || sha256Of(ruleFile) !== ruleSha) return "kwe-chu-to-luat.md thiếu hoặc đã bị sửa (sha256 lệch)";
+  if (!fs.existsSync(oldFile) || sha256Of(oldFile) !== oldSha) return "tra-google-luat.md thiếu hoặc đã bị sửa (sha256 lệch)";
+  if (!fs.existsSync(lechFile) || sha256Of(lechFile) !== lechSha) return "tra-google-luat-lech-1.md thiếu hoặc đã bị sửa (sha256 lệch)";
   return null;
+}
+
+/** File kết quả của đợt ocr-kwe-gg (CHỈ ĐỌC): trường ocrSha256 = sha256 60 file chữ OCR lúc đo E4. */
+export const OLD_RESULT_FILE = "D:\\tmp\\ocr-kwe-gg\\ket-qua\\tra-google-do.json";
+/** L1: 18 mã có nhãn số đo (36 ca). */
+export const MEASURE_LABEL_CODES = 18;
+
+/**
+ * So sha256 chữ OCR vừa tính (now = { "A/<mã>": sha, "B/<mã>": sha }) với bản đã đo ở đợt ocr-kwe-gg (old, cùng dạng).
+ * Khớp hết → null; old không phải object / thiếu khóa / thừa khóa / lệch → câu lỗi nêu khóa (không in nội dung chữ).
+ */
+export function ocrShaProblem(now, old) {
+  if (!now || typeof now !== "object" || !Object.keys(now).length) return "chưa có sha256 chữ OCR vừa tính";
+  if (!old || typeof old !== "object") return "thiếu ocrSha256 của đợt ocr-kwe-gg (file cũ không có / không đọc được)";
+  const missing = Object.keys(now).filter((k) => !(k in old));
+  const extra = Object.keys(old).filter((k) => !(k in now));
+  const diff = Object.keys(now).filter((k) => k in old && old[k] !== now[k]);
+  const parts = [];
+  if (missing.length) parts.push(`thiếu khóa ở file cũ: ${missing.join(", ")}`);
+  if (extra.length) parts.push(`khóa thừa ở file cũ: ${extra.join(", ")}`);
+  if (diff.length) parts.push(`sha256 lệch: ${diff.join(", ")}`);
+  return parts.length ? `Chữ OCR khác lần đo E4 (${parts.join("; ")})` : null;
+}
+
+/** Đọc ocrSha256 của file kết quả cũ; không có file / JSON hỏng / thiếu trường → null. */
+export function readOldOcrSha(file = OLD_RESULT_FILE) {
+  try {
+    const j = JSON.parse(fs.readFileSync(file, "utf8"));
+    return j && typeof j.ocrSha256 === "object" ? j.ocrSha256 : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Số mã có nhãn số đo (L1) phải đúng `expect`; đúng → null, lệch → câu lỗi. */
+export function labelCountProblem(mLabels, expect = MEASURE_LABEL_CODES) {
+  const n = mLabels && typeof mLabels === "object" ? Object.values(mLabels).filter(Boolean).length : 0;
+  return n === expect ? null : `Số mã có nhãn số đo ${n} (phải ${expect})`;
 }
 
 /** E4 chạy lại (L1): e4 = { all, A, B }, e4an = { all }. Đúng E4_EXPECT → null, lệch → câu lỗi. */
@@ -288,6 +331,15 @@ export function kiem() {
   check(gateCode(e4Problem({ all: 47, A: 23, B: 24 }, { all: 46 })) === 3, "E4 giả 47 → mã 3");
   check(gateCode(e4Problem({ all: 48, A: 25, B: 23 }, { all: 46 })) === 3, "E4 giả lệch bộ → mã 3");
   check(gateCode(e4Problem({ all: 48, A: 24, B: 24 }, { all: 45 })) === 3, "E4-ẩn giả 45 → mã 3");
+  const noFile = path.join(HERE, "khong-co-file-luat-cu.md");
+  check(gateCode(ruleProblem({ oldFile: noFile })) === 3, "thiếu file luật cũ (đường dẫn giả) → mã 3");
+  const shaNow = { "A/1": "a".repeat(64), "B/1": "b".repeat(64) };
+  check(ocrShaProblem(shaNow, { ...shaNow }) === null, "sha chữ OCR giả khớp → null");
+  check(gateCode(ocrShaProblem(shaNow, { ...shaNow, "B/1": "c".repeat(64) })) === 3, "sha chữ OCR lệch 1 khóa → mã 3");
+  check(gateCode(ocrShaProblem(shaNow, { "A/1": shaNow["A/1"] })) === 3, "sha chữ OCR thiếu khóa → mã 3");
+  check(gateCode(ocrShaProblem(shaNow, null)) === 3, "không có file sha cũ → mã 3");
+  check(gateCode(labelCountProblem(labels)) === 0, "18 nhãn thật → 0");
+  check(gateCode(labelCountProblem({ a: { value: 1, group: "g" } })) === 3, "nhãn giả 1 mã → mã 3");
 
   // 6. chạy thử các cách trên chữ giả (danh mục giả, không đọc OCR thật)
   const products = [
@@ -338,20 +390,25 @@ function gitClean() {
   return execFileSync("git", ["status", "--porcelain"], { cwd: ROOT, encoding: "utf8" }).trim() === "";
 }
 
-export async function doMeasure({ overwrite = false } = {}) {
+/**
+ * Phần cổng của --do (L1, L9): mọi kiểm trước khi chạy cách mới. Lỗi bất kỳ ở đây (thiếu ảnh / file chữ OCR / danh
+ * mục / truth.csv, lỗi git, lỗi labelsFor…) → doMeasure thoát mã 3. → { code } (dừng) hoặc { ctx… } (đi tiếp).
+ */
+function gatePhase({ overwrite }) {
   const problem = ruleProblem();
-  if (problem) { console.error(problem); return 3; }
-  if (!gitClean()) { console.error("Worktree chưa sạch (git status --porcelain không rỗng)"); return 3; }
+  if (problem) { console.error(problem); return { code: 3 }; }
+  if (!gitClean()) { console.error("Worktree chưa sạch (git status --porcelain không rỗng)"); return { code: 3 }; }
   const out = path.join(OUT_DIR, OUT_NAME);
-  if (fs.existsSync(out) && !overwrite) { console.error(`Đã có ${out} (dùng --ghi-de để ghi đè)`); return 1; }
+  if (fs.existsSync(out) && !overwrite) { console.error(`Đã có ${out} (dùng --ghi-de để ghi đè)`); return { code: 1 }; }
 
   const products = JSON.parse(fs.readFileSync(CATALOG_FILE, "utf8")).products;
   const truthRows = parseCsv(fs.readFileSync(TRUTH_FILE, "utf8"));
   const codes = fs.readdirSync(PHOTOS).filter((d) => fs.existsSync(path.join(PHOTOS, d, "front.jpg"))).sort();
-  if (JSON.stringify(codes) !== JSON.stringify(ALL_CODES)) { console.error(`Danh sách ảnh lệch ALL_CODES (${codes.length} mã)`); return 3; }
+  if (JSON.stringify(codes) !== JSON.stringify(ALL_CODES)) { console.error(`Danh sách ảnh lệch ALL_CODES (${codes.length} mã)`); return { code: 3 }; }
   const labels = labelsFor(codes, truthRows, products);
-  let mLabels;
-  try { mLabels = measureLabelsFor(codes, truthRows); } catch (e) { console.error(e.message); return 3; }
+  const mLabels = measureLabelsFor(codes, truthRows); // nhãn không đọc được → ném → mã 3
+  const lp = labelCountProblem(mLabels);
+  if (lp) { console.error(lp); return { code: 3 }; }
   const hideSet = new Set(codes);
   const hiddenProducts = products.filter((p) => !hideSet.has(p.code));
   const ctx = buildContext(products, [], null);
@@ -370,11 +427,29 @@ export async function doMeasure({ overwrite = false } = {}) {
       cases.push({ code, set, rows, e4: { E4: judgeCase(e4, labels[code]), "E4-an": judgeCase(e4an, labels[code]) } });
     }
   }
+  const sp = ocrShaProblem(ocrSha256, readOldOcrSha());
+  if (sp) { console.error(sp); return { code: 3 }; }
   const e4t = totalsOf(cases.map((c) => ({ set: c.set, cham: c.e4 })), "E4");
   const e4ant = totalsOf(cases.map((c) => ({ set: c.set, cham: c.e4 })), "E4-an");
   const e4p = e4Problem(e4t, e4ant);
-  if (e4p) { console.error(e4p); return 3; }
+  if (e4p) { console.error(e4p); return { code: 3 }; }
+  return { out, products, codes, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, e4t, e4ant };
+}
 
+export async function doMeasure({ overwrite = false } = {}) {
+  // mọi cổng mã 3 xong rồi mới chạy cách mới; lỗi bất kỳ trong phần cổng → mã 3
+  let g;
+  try {
+    g = gatePhase({ overwrite });
+  } catch (e) {
+    console.error(`Lỗi trước khi chạy cách mới: ${e?.message ?? e}`);
+    return 3;
+  }
+  if (g.code !== undefined) return g.code;
+  const { out, products, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, e4t, e4ant } = g;
+
+  // từ đây: đã chạy cách mới trên ca thật (TÍNH là đã chạy --do); lỗi → ngoại lệ, mã 1
+  console.log("Cổng mã 3 đạt (3 file luật, worktree sạch, 18 nhãn số đo, sha256 60 file chữ OCR, E4 48 / A 24 / B 24, E4-ẩn 46); bắt đầu chạy K1–K6 trên 60 ca");
   const done = cases.map(({ code, set, rows }) => {
     const truyVan = queriesOf(ctx, hidden, rows);
     const cham = Object.fromEntries(Object.entries(truyVan).map(([m, v]) => [m, judgeFull(v, labels[code], mLabels[code])]));

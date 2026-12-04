@@ -9,9 +9,7 @@ import { fileURLToPath } from "node:url";
 import * as t1 from "../public/chup-mat-do/t1.mjs";
 import { buildRankIndex } from "../src/front-rank.js";
 import * as kw from "../src/keywords.js";
-
-// import động + catch: chưa có module thì từng test đỏ riêng (thử đỏ / xanh), không phải lỗi cả file
-const ms = await import("../src/measure.js").catch(() => ({}));
+import * as ms from "../src/measure.js";
 
 const catalogPath = fileURLToPath(new URL("../public/chup-mat-do/danh-muc-vn.json", import.meta.url));
 const catalog = JSON.parse(fs.readFileSync(catalogPath, "utf8"));
@@ -106,6 +104,31 @@ describe("rút số đo (L4)", () => {
     const all = ms.extractMeasures(rows("Luôn Vi Hôm Nay Tù 1963", "Net weight:", "Khi lung", "70g", "1995"));
     assert.deepEqual(all.map((m) => m.text), ["70g"]);
     assert.equal(all[0].net, true);
+  });
+  // vòng 2 (GỢI Ý 3): ca biên của L4
+  const EDGE_CASES = [
+    [rows("1963g"), "1963g"], // số năm CÓ đơn vị vẫn là ứng viên (L4, mặc định đã ghi trong luật)
+    [rows("Sản xuất 1963 g"), "1963g"],
+    [rows("250 kJ"), ""], // kJ không phải đơn vị
+    [rows("Năng lượng 250 kJ"), ""],
+    [rows("500mg"), ""], // mg không phải đơn vị
+    // giới hạn đã biết: "5x70g" (5 gói × 70 g) không ra 70g vì "70g" dính chữ "x" phía trước (ranh giới L4)
+    [rows("5x70g"), ""],
+  ];
+  const edgeFailures = (pick) => EDGE_CASES
+    .filter(([r, want]) => pick(r) !== want)
+    .map(([r, want]) => `${r[0].text} ≠ ${want}`);
+  test("ca biên: 1963g nhận; 250 kJ / 500mg / 5x70g → rỗng", () => {
+    assert.deepEqual(edgeFailures(ms.pickMeasure), []);
+  });
+  test("mẫu sai: bỏ mọi số năm (kể cả có đơn vị) / nhận mọi đơn vị chữ cái / không xét ranh giới → bị bắt", () => {
+    const noYear = (r) => { const m = ms.pickMeasure(r); return /^(19|20)\d\d/.test(m) ? "" : m; };
+    assert.ok(edgeFailures(noYear).some((x) => x.startsWith("1963g")));
+    const anyUnit = (r) => { const m = /(\d+)\s*([a-z]+)/i.exec(r[0].text); return m ? `${m[1]}${m[2].toLowerCase()}` : ""; };
+    const f = edgeFailures(anyUnit);
+    assert.ok(f.some((x) => x.startsWith("250 kJ")) && f.some((x) => x.startsWith("500mg")), f.join("\n"));
+    const noBound = (r) => { const m = /(\d+)(g|ml)\b/i.exec(r[0].text); return m ? `${m[1]}${m[2]}` : ""; };
+    assert.ok(edgeFailures(noBound).some((x) => x.startsWith("5x70g")));
   });
   test("rỗng / lạ → không ném", () => {
     assert.equal(ms.pickMeasure([]), "");
@@ -209,6 +232,26 @@ describe("K3 / K4: từ E4 đổi về chữ gốc (L3.4)", () => {
     assert.ok(kw.e4Words(t1, rIndex, r).includes("CHIN-SU"));
     assert.ok(kw.k3(t1, rIndex, r).endsWith(" 250g"));
     assert.ok(tokens(kw.k3(t1, rIndex, r)).includes("CHIN-SU"));
+  });
+  // vòng 2 (GỢI Ý 3): bước 3 (phần của từ ghép) và bước 4 (không tìm thấy chữ gốc) của L3.4
+  test("bước 3: từ E4 bằng một PHẦN của từ ghép → dùng phần đó, giữ dấu / hoa thường", () => {
+    const a = rows("Zqxwv-Phở Bò");
+    assert.equal(kw.e4Simple(t1, rIndex, a), "pho bo");
+    assert.deepEqual(kw.e4Words(t1, rIndex, a), ["Phở", "Bò"]);
+    const b = rows("QWZXV-Omachi Khoai tây");
+    assert.deepEqual(kw.e4Words(t1, rIndex, b), ["Omachi", "Khoai", "tây"]);
+  });
+  test("bước 4: không tìm thấy chữ gốc ('7-UP' cho E4 '7up') → dùng từ E4, giữ vì qua 'giữ từ'", () => {
+    const r = rows("7-UP Chanh");
+    assert.equal(kw.e4Simple(t1, rIndex, r), "7up chanh");
+    assert.deepEqual(kw.e4Words(t1, rIndex, r), ["7up", "Chanh"]);
+  });
+  test("mẫu sai: bỏ bước 3 (dùng thẳng từ E4) mất dấu; bỏ bước 4 mất '7up' (test bắt được)", () => {
+    const got = kw.e4Words(t1, rIndex, rows("Zqxwv-Phở Bò"));
+    const noStep3 = kw.e4Simple(t1, rIndex, rows("Zqxwv-Phở Bò")).split(" ").slice(0, 1);
+    assert.notDeepEqual(got.slice(0, 1), noStep3);
+    const noStep4 = kw.e4Words(t1, rIndex, rows("7-UP Chanh")).filter((w) => w !== "7up");
+    assert.notDeepEqual(noStep4, kw.e4Words(t1, rIndex, rows("7-UP Chanh")));
   });
   test("K4 = K1 rồi E4 chưa có rồi số đo, ≤ 8", () => {
     const r = rows(["OMACHI", 90], ["Mì khoai tây xốt bò hầm", 40], ["Sườn", 20], "Khối lượng tịnh: 80g");

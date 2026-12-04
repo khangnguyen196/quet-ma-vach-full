@@ -5,6 +5,8 @@ import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import crypto from "node:crypto";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
 import * as khung from "../kwe-chu-to-do.mjs";
 
 const {
@@ -106,6 +108,68 @@ describe("cổng thoát mã 3", () => {
     assert.equal(gateCode(e4Problem({ all: 49, A: 25, B: 24 }, { all: 46 })), 3);
     assert.equal(gateCode(e4Problem({ all: 48, A: 24, B: 24 }, { all: 47 })), 3);
     assert.equal(gateCode(e4Problem(null, null)), 3);
+  });
+});
+
+describe("cổng mã 3 siết ở vòng 2", () => {
+  const { ocrShaProblem, labelCountProblem, readOldOcrSha, MEASURE_LABEL_CODES, OLD_RESULT_FILE } = khung;
+  const here = path.dirname(fileURLToPath(import.meta.url));
+  const noFile = path.join(here, "khong-co-file-nay.md");
+
+  test("ruleProblem: thiếu file luật cũ / lệch luật / luật mới (đường dẫn giả) → mã 3", () => {
+    assert.equal(fs.existsSync(noFile), false);
+    const p = ruleProblem({ oldFile: noFile });
+    assert.match(p, /tra-google-luat\.md thiếu/);
+    assert.equal(gateCode(p), 3);
+    assert.equal(gateCode(ruleProblem({ lechFile: noFile })), 3);
+    assert.equal(gateCode(ruleProblem({ ruleFile: noFile })), 3);
+    // file thật vẫn đạt
+    assert.equal(gateCode(ruleProblem()), 0);
+  });
+  test("mẫu sai: bản cũ không kiểm existsSync file luật cũ thì ném thay vì trả câu lỗi (test bắt được)", () => {
+    const oldStyle = (f) => (crypto.createHash("sha256").update(fs.readFileSync(f)).digest("hex") !== "x" ? "lệch" : null);
+    assert.throws(() => oldStyle(noFile));
+  });
+
+  const now = { "A/111": "a".repeat(64), "A/222": "b".repeat(64), "B/111": "c".repeat(64) };
+  test("ocrShaProblem: đúng → null", () => {
+    assert.equal(ocrShaProblem(now, { ...now }), null);
+  });
+  test("ocrShaProblem: lệch 1 khóa → mã 3, câu nêu khóa, không in sha", () => {
+    const p = ocrShaProblem(now, { ...now, "A/222": "f".repeat(64) });
+    assert.equal(gateCode(p), 3);
+    assert.match(p, /A\/222/);
+    assert.ok(!p.includes("f".repeat(64)) && !p.includes("b".repeat(64)));
+  });
+  test("ocrShaProblem: thiếu khóa / thừa khóa / file cũ null / now rỗng → mã 3", () => {
+    const miss = { ...now };
+    delete miss["B/111"];
+    assert.match(ocrShaProblem(now, miss), /thiếu khóa.*B\/111/);
+    assert.match(ocrShaProblem(now, { ...now, "B/999": "d".repeat(64) }), /thừa.*B\/999/);
+    assert.equal(gateCode(ocrShaProblem(now, null)), 3);
+    assert.equal(gateCode(ocrShaProblem(now, "chuỗi")), 3);
+    assert.equal(gateCode(ocrShaProblem({}, { ...now })), 3);
+  });
+  test("mẫu sai: so chỉ khóa của file cũ thì bỏ lọt khóa thiếu (test bắt được)", () => {
+    const loose = (n, o) => (Object.keys(o).some((k) => n[k] !== o[k]) ? "lệch" : null);
+    const miss = { "A/111": now["A/111"] };
+    assert.equal(loose(now, miss), null);
+    assert.notEqual(ocrShaProblem(now, miss), null);
+  });
+  test("readOldOcrSha: không có file → null; đọc file cũ thật (nếu có) chỉ lấy khóa", () => {
+    assert.equal(readOldOcrSha(noFile), null);
+    const o = readOldOcrSha();
+    if (o !== null) assert.equal(Object.keys(o).length, 60, OLD_RESULT_FILE);
+  });
+  test("kiểm 18 nhãn: đúng 18 → 0, khác 18 → mã 3", () => {
+    assert.equal(MEASURE_LABEL_CODES, 18);
+    const lab = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [String(i), i < 18 ? { value: 1, group: "g" } : null]));
+    assert.equal(labelCountProblem(lab), null);
+    const l17 = { ...lab, 0: null };
+    assert.equal(gateCode(labelCountProblem(l17)), 3);
+    const l19 = { ...lab, 20: { value: 2, group: "ml" } };
+    assert.equal(gateCode(labelCountProblem(l19)), 3);
+    assert.equal(gateCode(labelCountProblem(null)), 3);
   });
 });
 
