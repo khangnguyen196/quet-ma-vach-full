@@ -3,8 +3,8 @@
 // đệm, các trần lượt; server/README.md mục /tra-google).
 // - googleUrl(q): link tự mở Google (khi máy chủ lỗi / 0 kết quả).
 // - traGoogleUrl(base): <gốc máy chủ OCR>/tra-google.
-// - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách E4 của src/keywords.js (cách được chọn ở
-//   đợt ocr-kwe-gg vòng 2: 48/60, PLAN.md).
+// - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách KEYWORD_METHOD (K2: 3 dòng chữ to nhất,
+//   giữ dấu, + số đo) của src/keywords.js (đợt kwe-chu-to thay E4 của đợt ocr-kwe-gg; PLAN.md).
 // - cleanUserQuery(s): câu người dùng sửa (cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
 // - searchGoogle({ … }): gọi máy chủ, KHÔNG bao giờ ném; lỗi → { ok: false, kind, text } (câu của giao diện).
 // - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy + đường dẫn, cắt chuỗi dài, ≤ 10).
@@ -12,7 +12,14 @@
 // Ví dụ:
 //   googleUrl("mì hảo hảo")  → "https://www.google.com/search?q=m%C3%AC%20h%E1%BA%A3o%20h%E1%BA%A3o"
 //   await searchGoogle({ base, token, q: "omachi mi khoai tay" }) → { ok: true, items: [{ title, link, … }], cache: false }
-import { e4Simple, ocrText } from "./keywords.js";
+import { kMethods, ocrText } from "./keywords.js";
+
+/**
+ * Cách rút câu tra app dùng (đợt kwe-chu-to vòng 2, luật chốt trước test-ocr/chup-mat-do/kwe-chu-to-luat.md L7):
+ * K2 = từ của 3 dòng chữ to nhất (giữ dấu, bỏ từ rác) + số đo ở cuối. Đo trên 60 ca: đạt chính 49/60 (E4 48), đạt đủ
+ * (có số đo đúng) 18/36 (E4 0), số đo sai 4/36.
+ */
+export const KEYWORD_METHOD = "K2";
 
 export const GOOGLE_SEARCH_URL = "https://www.google.com/search?q=";
 /** Câu tra người dùng gõ: tối đa chừng này ký tự (như máy chủ MAX_Q_LEN). */
@@ -63,13 +70,13 @@ export function cleanUserQuery(s) {
 
 /**
  * Chữ OCR của máy chủ (items [{ text, poly, score }]) → { text, words, query }: text = chữ theo hàng (khung 1),
- * query = e4Simple (từ có trong từ vựng chỉ mục T1, bỏ rác, ≤ 8 từ), words = các từ của query.
+ * query = kMethods(…)[KEYWORD_METHOD] (câu giữ dấu, ≤ 8 từ, số đo cuối), words = các từ của query (tách dấu cách).
  * t1 = module public/chup-mat-do/t1.mjs, rIndex = buildRankIndex của src/front-rank.js (main.js: loadFrontSearch).
  */
 export function pickKeywords(t1, rIndex, items) {
   const list = Array.isArray(items) ? items : [];
   const rows = t1.rowLineInfo(t1.ocrItems([{ items: list }]));
-  const query = e4Simple(t1, rIndex, rows);
+  const query = kMethods(t1, rIndex, rows)[KEYWORD_METHOD];
   return { text: ocrText(rows), words: query ? query.split(" ") : [], query };
 }
 
