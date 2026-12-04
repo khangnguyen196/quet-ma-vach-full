@@ -9,6 +9,7 @@
 //   buildQuery(["Mì Khoai-Tây", "mi tôm"])        → "mi khoai tay tom"
 //   e4Simple(t1, rIndex, rows)                    → "omachi mi khoai tay"   (rows = t1.rowLineInfo(...))
 import { cleanQuery } from "./off-search.js";
+import { pickMeasure } from "./measure.js";
 
 /** Số từ tối đa của câu tra (đếm sau chuẩn hóa). */
 export const QUERY_WORDS_MAX = 8;
@@ -229,3 +230,199 @@ export function e5Clean(rIndex, rows) {
   const lines = rows.map((r) => (typeof r === "string" ? r : r && typeof r.text === "string" ? r.text : ""));
   return buildQuery(cleanQuery(lines, { idf: rIndex.index.idf }));
 }
+
+// ---------------------------------------------------------------------------
+// Đợt kwe-chu-to: câu GIỮ DẤU "chữ to + số đo" (K1–K6). Luật: test-ocr/chup-mat-do/kwe-chu-to-luat.md L3, L5, L6
+// (chốt trước khi viết code). Số đo: pickMeasure của src/measure.js (L4). Không đổi các hàm E1–E6 ở trên.
+//
+// Ví dụ (dòng của ca Vifon, xem tests/fixtures/kwe-vifon.json):
+//   k2(t1, rIndex, rows) → "VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g"
+// ---------------------------------------------------------------------------
+
+/** Bản có dấu (NFC, chữ thường) của các từ dừng tiếng Việt trong STOP_WORDS của T1 (luật L3.2 mục 2). */
+export const STOP_WORDS_VI = Object.freeze([
+  "và", "của", "với", "tại", "từ", "có", "là", "một", "các", "những", "không", "được", "hơn", "mới", "gói", "hộp",
+  "túi", "thùng", "lít",
+].map((w) => w.normalize("NFC")));
+const STOP_VI = new Set(STOP_WORDS_VI);
+
+/** Từ gốc: chuỗi chữ / số liền nhau, nối bằng đúng 1 ký tự - ' ’ . thì gộp thành từ ghép (L3.1). */
+const WORD_RE = /[\p{L}\p{M}\p{N}]+(?:[-'’.][\p{L}\p{M}\p{N}]+)*/gu;
+const SEP_RE = /[-'’.]/;
+
+/**
+ * Từ gốc của một dòng (L3.1, chưa lọc): [{ w, parts, merged }]. Ghép số + chữ như luật i của T1 ("7 UP" → "7UP")
+ * khi bản viết liền có trong từ vựng chỉ mục và phần chữ không phải từ dừng.
+ */
+export function rawWords(t1, rIndex, text) {
+  const s = typeof text === "string" ? text : "";
+  const idf = rIndex?.index?.idf;
+  const toks = [...s.matchAll(WORD_RE)].map((m) => ({ w: m[0], at: m.index, end: m.index + m[0].length, parts: m[0].split(SEP_RE) }));
+  const out = [];
+  for (let i = 0; i < toks.length; i++) {
+    const a = toks[i];
+    const b = toks[i + 1];
+    if (b && /^\d{1,2}$/.test(a.w) && b.parts.length === 1 && /^\s+$/.test(s.slice(a.end, b.at))) {
+      const nb = normalize(b.w);
+      if (/^[a-z]{1,3}$/.test(nb) && !t1.STOP_WORDS.has(nb) && idf && idf.has(`${a.w}${nb}`)) {
+        const w = `${a.w}${b.w}`;
+        out.push({ w, parts: [w], merged: true });
+        i++;
+        continue;
+      }
+    }
+    out.push({ w: a.w, parts: a.parts, merged: false });
+  }
+  return out;
+}
+
+/** Bỏ cụm STOP_PHRASES của T1 trên danh sách từ gốc: duyệt trái sang phải, một lượt, cụm thử theo thứ tự của T1. */
+function dropPhrases(t1, toks) {
+  const norms = toks.map((t) => normalize(t.w));
+  const out = [];
+  let i = 0;
+  outer: while (i < toks.length) {
+    for (const p of t1.STOP_PHRASES) {
+      for (let j = i; j < toks.length; j++) {
+        const s = norms.slice(i, j + 1).join(" ");
+        if (s === p) { i = j + 1; continue outer; }
+        if (s.length >= p.length) break;
+      }
+    }
+    out.push(toks[i]);
+    i++;
+  }
+  return out;
+}
+
+/**
+ * "Giữ từ" (L3.2): từ dừng (từ có dấu so bản có dấu, từ không dấu so norm), rác thêm, từ có chữ số (chỉ giữ từ ghép
+ * số + chữ hoặc từ có trong từ vựng có chữ cái), từ ≤ 2 chữ cái (chỉ giữ 2 chữ cái có dấu hoặc bí danh T1).
+ */
+export function keepWord(t1, rIndex, w, { merged = false } = {}) {
+  if (typeof w !== "string") return false;
+  const n = normalize(w);
+  if (!n) return false;
+  const accented = stripAccents(w) !== w;
+  if (accented) {
+    if (STOP_VI.has(w.normalize("NFC").toLowerCase())) return false;
+  } else if (t1.STOP_WORDS.has(n)) return false;
+  if (JUNK.has(n)) return false;
+  const letters = n.replace(/[^a-z]/g, "").length;
+  if (/[0-9]/.test(n)) return merged || (rIndex.index.idf.has(n) && letters >= 1);
+  if (letters <= 2) {
+    return (letters === 2 && accented) || (rIndex.index.aliasDf.get(n) || 0) >= t1.SHORT_ALIAS_MIN_DF;
+  }
+  return true;
+}
+
+/** Từ đã lọc của một dòng (L3.2): dòng không qua usableLine / shortLineOk → []. */
+export function lineWords(t1, rIndex, row) {
+  if (!row || typeof row.text !== "string") return [];
+  const { idf, aliasDf } = rIndex.index;
+  if (!t1.usableLine(row) && !t1.shortLineOk(row, idf, aliasDf)) return [];
+  return dropPhrases(t1, rawWords(t1, rIndex, row.text))
+    .filter((t) => keepWord(t1, rIndex, t.w, { merged: t.merged }))
+    .map((t) => t.w);
+}
+
+const heightOf = (row) => {
+  const h = Number(row?.h);
+  return Number.isFinite(h) ? h : 0;
+};
+
+/** n dòng chữ to nhất (L5): chỉ dòng còn ≥ 1 từ, h giảm dần, hòa → dòng trên trước. → [{ row, idx, words }]. */
+export function bigLines(t1, rIndex, rows, n = 3) {
+  if (!Array.isArray(rows)) return [];
+  return rows
+    .map((row, idx) => ({ row, idx, words: lineWords(t1, rIndex, row) }))
+    .filter((l) => l.words.length)
+    .sort((a, b) => heightOf(b.row) - heightOf(a.row) || a.idx - b.idx)
+    .slice(0, n);
+}
+
+/**
+ * Câu giữ dấu (L3.3): ≤ 8 từ đếm theo normalize(câu); có số đo thì số đo ở cuối và luôn giữ chỗ; bỏ trùng theo
+ * normalize(từ); từ làm vượt giới hạn thì bỏ qua, xét từ sau.
+ */
+export function buildAccentQuery(words, measure = "") {
+  const m = typeof measure === "string" ? measure.trim() : "";
+  const limit = QUERY_WORDS_MAX - (m ? normalize(m).split(" ").filter(Boolean).length : 0);
+  const out = [];
+  const seen = new Set();
+  let count = 0;
+  for (const w of Array.isArray(words) ? words : []) {
+    if (typeof w !== "string") continue;
+    const n = normalize(w);
+    if (!n || seen.has(n)) continue;
+    const c = n.split(" ").length;
+    if (count + c > limit) continue;
+    seen.add(n);
+    out.push(w.trim());
+    count += c;
+  }
+  if (m) out.push(m);
+  return out.join(" ");
+}
+
+/** Từ E4 đổi về chữ gốc (L3.4), đã qua "giữ từ". */
+export function e4Words(t1, rIndex, rows) {
+  const q = e4Simple(t1, rIndex, rows);
+  const E = q ? q.split(" ") : [];
+  if (!E.length) return [];
+  const all = [];
+  for (const r of rows) if (r && typeof r.text === "string") all.push(...rawWords(t1, rIndex, r.text));
+  const norms = all.map((t) => normalize(t.w));
+  const out = [];
+  for (let i = 0; i < E.length;) {
+    let tok = null;
+    let step = 1;
+    for (let k = E.length - i; k >= 2 && !tok; k--) {
+      const at = norms.indexOf(E.slice(i, i + k).join(" "));
+      if (at >= 0) { tok = all[at]; step = k; }
+    }
+    if (!tok) {
+      const at = norms.indexOf(E[i]);
+      if (at >= 0) tok = all[at];
+    }
+    if (!tok) {
+      for (const t of all) {
+        const p = t.parts.find((x) => normalize(x) === E[i]);
+        if (p !== undefined) { tok = { w: p, merged: false }; break; }
+      }
+    }
+    if (!tok) tok = { w: E[i], merged: false };
+    if (keepWord(t1, rIndex, tok.w, { merged: tok.merged })) out.push(tok.w);
+    i += step;
+  }
+  return out;
+}
+
+/** Cả 6 cách mới cho một ca (dùng chung phần tính): { K1, K2, K3, K4, K5, K6 }. */
+export function kMethods(t1, rIndex, rows) {
+  const measure = pickMeasure(rows);
+  const big3 = bigLines(t1, rIndex, rows, 3).flatMap((l) => l.words);
+  const big2 = bigLines(t1, rIndex, rows, 2).flatMap((l) => l.words);
+  const e4 = e4Words(t1, rIndex, rows);
+  return {
+    K1: buildAccentQuery(big3, ""),
+    K2: buildAccentQuery(big3, measure),
+    K3: buildAccentQuery(e4, measure),
+    K4: buildAccentQuery([...big3, ...e4], measure),
+    K5: buildAccentQuery(big2, measure),
+    K6: buildAccentQuery([...big2, ...e4], measure),
+  };
+}
+
+/** K1 = từ của 3 dòng to nhất, không số đo. */
+export const k1 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K1;
+/** K2 = K1 + số đo. */
+export const k2 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K2;
+/** K3 = từ E4 đổi về chữ gốc + số đo. */
+export const k3 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K3;
+/** K4 = từ K1, rồi từ E4 chưa có, rồi số đo. */
+export const k4 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K4;
+/** K5 = từ của 2 dòng to nhất + số đo. */
+export const k5 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K5;
+/** K6 = từ của 2 dòng to nhất, rồi từ E4 chưa có, rồi số đo. */
+export const k6 = (t1, rIndex, rows) => kMethods(t1, rIndex, rows).K6;

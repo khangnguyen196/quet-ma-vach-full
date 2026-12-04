@@ -191,8 +191,8 @@ describe("lọc từ (L3.1–L3.2) qua K1", () => {
   });
   test("bỏ cụm chung (Net weight, Khối lượng tịnh)", () => {
     assert.equal(k1("Khối lượng tịnh Mì"), "Mì");
-    // "đu" / "đư" có đ nên tính là có dấu (L3.2 mục 5): giữ; "mn" bỏ
-    assert.equal(k1("Chay mn đu dùng đư Net weight:"), "Chay đu dùng đư");
+    // "đu" / "đư" có đ nên tính là có dấu (L3.2 mục 5): giữ; "mn" bỏ; "đư" trùng norm "du" với "đu" nên bỏ (L3.3)
+    assert.equal(k1("Chay mn đu dùng đư Net weight:"), "Chay đu dùng");
   });
   test("mẫu sai: chỉ bỏ dấu (như E4) thì mất dấu — test bắt được", () => {
     const naive = kw.buildQuery(["Cháo Nm Đông Cô"]);
