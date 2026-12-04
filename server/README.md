@@ -87,7 +87,7 @@ Thử nhanh: `curl.exe -F "image=@D:\quet-ma-vach-full\test-ocr\photos\893457226
 | `TRA_GOOGLE_PER_HOUR` | 30 | lượt gọi SerpApi THẬT của cả máy chủ trong 1 giờ (cửa sổ trượt, RAM); trúng bộ nhớ đệm không tính. Số nguyên ≥ 1, sai -> từ chối khởi động (câu lỗi chỉ nêu tên biến) |
 | `TRA_GOOGLE_USER_PER_HOUR` | 10 | lượt tra (không trúng bộ nhớ đệm) mỗi người dùng trong 1 giờ; `AUTH_MODE=off` thì đếm theo IP. Số nguyên ≥ 1 |
 | `TRA_GOOGLE_CACHE_DAYS` | 7 | số ngày giữ kết quả trong bộ nhớ đệm RAM (tối đa 500 câu). Số nguyên ≥ 1 |
-| `TRA_GOOGLE_PER_DAY` | 6 | lượt gọi SerpApi THẬT của cả máy chủ trong 1 ngày UTC (RAM; lượt lỗi vẫn tính). Số nguyên ≥ 1 |
+| `TRA_GOOGLE_PER_DAY` | 25 | lượt gọi SerpApi THẬT của cả máy chủ trong 1 ngày UTC (RAM; lượt lỗi vẫn tính). Số nguyên ≥ 1. Vòng 9 (04/12/2026) chủ dự án nâng mặc định 6 -> 25: 25 × 30 ngày = 750 > 250 nên trần ngày KHÔNG bảo vệ hạn mức tháng; chỉ `TRA_GOOGLE_MONTH_CAP` (đọc `account.json`) bảo vệ, `account.json` lỗi -> 503, không gọi tìm kiếm |
 | `TRA_GOOGLE_MONTH_CAP` | 200 | trần tháng (80% của 250 lượt miễn phí): `this_month_usage` của account API SerpApi + lượt đã gọi từ lúc đọc ≥ số này -> 429. Số nguyên ≥ 1 |
 | `PORT` | 8080 | cổng máy chủ nghe TRONG Docker (`CMD` của Dockerfile đọc `${PORT:-8080}`, `HEALTHCHECK` cũng đọc). `chay-thu.ps1` không đọc biến này (dùng tham số `-Port`, mặc định 8765) |
 
@@ -229,7 +229,7 @@ Tra Google (qua SerpApi) bằng từ khóa app rút từ chữ OCR. Thân JSON `
   hết giờ, mã HTTP khác 200, JSON lạ, thiếu / sai `this_month_usage`) -> 503, KHÔNG gọi tìm kiếm (không biết thì coi như
   hết). Vòng 3: số lượt cộng thêm được chụp lúc BẮT ĐẦU đọc (`MonthGuard.extra_snapshot()`), đọc xong chỉ trừ phần đã có
   trước lúc đọc, giữ các lượt ghi trong lúc đọc; lượt đang bay lúc đọc có thể bị đếm thiếu tối đa vài lượt, đã chặn bởi
-  trần ngày.
+  trần ngày (25 từ vòng 9; trần ngày chỉ giới hạn phần đếm thiếu này, không thay trần tháng).
 - **Bộ nhớ đệm, trần giờ / ngày, số đọc account đều trong RAM**: tối đa 500 câu, giữ `TRA_GOOGLE_CACHE_DAYS` ngày; máy
   chủ ngủ (scale về 0) / khởi động lại thì mất hết (bộ nhớ đệm rỗng, đếm lượt giờ / ngày về 0; trần tháng vẫn đúng vì đọc
   lại account). Đúng khi chỉ 1 bản chạy. Lỗi không vào bộ nhớ đệm. Hai yêu cầu cùng `q` tới cùng lúc khi chưa có trong bộ

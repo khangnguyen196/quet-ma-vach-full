@@ -249,7 +249,7 @@ Thiếu khóa thì máy chủ vẫn chạy, `/ocr` không đổi, `/tra-google` 
    - Phần **Environment variables** → **+ Add**: **Name** `SERPAPI_KEY`, **Source** = **Reference a secret**, **Value** =
      chọn `serpapi-key`.
    - (Tùy chọn, chỉ khi muốn khác mặc định; Source = Manual entry, số nguyên ≥ 1, sai thì máy chủ không khởi động):
-     `TRA_GOOGLE_PER_HOUR` (mặc định 30 lượt / giờ cả máy chủ), `TRA_GOOGLE_PER_DAY` (mặc định 6 lượt / ngày UTC),
+     `TRA_GOOGLE_PER_HOUR` (mặc định 30 lượt / giờ cả máy chủ), `TRA_GOOGLE_PER_DAY` (mặc định 25 lượt / ngày UTC từ vòng 9 của đợt ocr-kwe-gg; không bảo vệ hạn mức tháng),
      `TRA_GOOGLE_MONTH_CAP` (mặc định 200 = 80% của 250; máy chủ đọc số lượt tháng của SerpApi qua account API miễn phí).
      Không cần đặt gì thêm thì bỏ qua.
    - Giữ **CPU and Memory** = 1 CPU core, 2 Gi. **Save** → **Create** (tạo revision mới). Scale giữ Min 0, Max 1 (trần
