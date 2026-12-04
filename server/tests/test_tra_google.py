@@ -138,6 +138,69 @@ def test_normalize_q():
         assert ei.value.status == 400 and ei.value.message
 
 
+# ---------------- đợt tra-gg-sau P2: chuẩn hóa NFC ----------------
+NFC_WORDS = ["Phở bò", "Bánh quế", "Bột ngọt ộ", "Sữa chua"]
+
+
+def test_normalize_q_nfd_bang_nfc():
+    import unicodedata
+
+    for w in NFC_WORDS:
+        nfc = unicodedata.normalize("NFC", w)
+        nfd = unicodedata.normalize("NFD", w)
+        assert nfd != nfc, w
+        out = tra_google.normalize_q(nfd)
+        assert out == tra_google.normalize_q(nfc) == nfc.lower(), w
+        assert unicodedata.normalize("NFC", out) == out
+
+
+def test_normalize_q_dem_200_ky_tu_sau_nfc():
+    import unicodedata
+
+    nfc = unicodedata.normalize("NFC", "ộ" * 200)
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert len(nfc) == 200 and len(nfd) > 200
+    assert tra_google.normalize_q(nfd) == nfc
+    with pytest.raises(tra_google.QueryError):
+        tra_google.normalize_q(unicodedata.normalize("NFD", "ộ" * 201))
+
+
+def test_tra_google_nfd_roi_nfc_trung_bo_nho_dem():
+    import unicodedata
+
+    for w in NFC_WORDS:
+        fake = FakeSerp()
+        app = make_tg_app(fake, Clock())
+        nfd = unicodedata.normalize("NFD", w)
+        nfc = unicodedata.normalize("NFC", w)
+        r1 = post(app, {"q": nfd})
+        assert r1.status_code == 200 and r1.json()["cache"] is False
+        assert len(fake.calls) == 1
+        sent = parse_qs(urlsplit(fake.calls[0][0]).query)["q"][0]
+        assert sent == nfc.lower() and sent == unicodedata.normalize("NFC", sent)
+        slim = app.state.tg_server_limiter
+        dlim = app.state.tg_day_limiter
+        month = app.state.tg_month_guard
+        before = (len(slim._hits["*"]), dlim._count, month._extra)
+        assert before == (1, 1, 1)
+        r2 = post(app, {"q": nfc}, ip="198.51.100.31")
+        assert r2.status_code == 200 and r2.json()["cache"] is True
+        assert len(fake.calls) == 1  # SerpApi giả vẫn 1 lần
+        assert (len(slim._hits["*"]), dlim._count, month._extra) == before  # trần giờ / ngày / tháng không tăng
+
+
+def test_tra_google_nfd_200_ky_tu_nfc_duoc_nhan():
+    import unicodedata
+
+    nfc = unicodedata.normalize("NFC", "ộ" * 200)
+    nfd = unicodedata.normalize("NFD", nfc)
+    assert len(nfd) > 200
+    fake = FakeSerp()
+    r = post(make_tg_app(fake, Clock()), {"q": nfd})
+    assert r.status_code == 200
+    assert parse_qs(urlsplit(fake.calls[0][0]).query)["q"][0] == nfc
+
+
 def test_ttl_cache_het_han_va_tran_500():
     clock = Clock()
     c = tra_google.TtlCache(clock=clock)

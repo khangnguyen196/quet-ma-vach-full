@@ -71,6 +71,28 @@ describe("cleanUserQuery (ô truy vấn người dùng sửa)", () => {
     assert.equal(tg.cleanUserQuery(null), "");
     assert.equal(tg.cleanUserQuery(42), "");
   });
+  // đợt tra-gg-sau P2: chữ có dấu dạng tách rời (NFD, vd gõ từ macOS / dán từ trang khác) → dạng chuẩn NFC trước khi
+  // gửi, để máy chủ không coi là câu khác (2 khóa bộ nhớ đệm, 2 lượt tra)
+  const NFC_WORDS = ["Phở bò", "Bánh quế", "Bột ngọt ộ", "Sữa chua"];
+  test("NFD → NFC (cùng chuỗi với bản NFC)", () => {
+    for (const w of NFC_WORDS) {
+      const nfc = w.normalize("NFC");
+      const nfd = w.normalize("NFD");
+      assert.notEqual(nfd, nfc, w);
+      assert.equal(tg.cleanUserQuery(nfd), nfc, w);
+      assert.equal(tg.cleanUserQuery(`  ${nfd}  `), nfc, w);
+    }
+  });
+  test("đếm 200 ký tự SAU NFC: câu NFD dài hơn 200 code unit nhưng NFC ≤ 200 không bị cắt", () => {
+    const nfc = "ộ".repeat(200).normalize("NFC");
+    const nfd = nfc.normalize("NFD");
+    assert.equal(nfc.length, 200);
+    assert.ok(nfd.length > 200, String(nfd.length));
+    assert.equal(tg.cleanUserQuery(nfd), nfc);
+    const mixed = ("Phở bò ".repeat(30)).normalize("NFD"); // NFC 210 ký tự → cắt còn 200 (rồi bỏ khoảng trắng cuối)
+    const want = ("Phở bò ".repeat(30)).normalize("NFC").replace(/\s+/g, " ").trim().slice(0, 200).trim();
+    assert.equal(tg.cleanUserQuery(mixed), want);
+  });
 });
 
 describe("cleanItems (lọc lại kết quả máy chủ)", () => {
@@ -250,6 +272,17 @@ describe("searchGoogle (fetch giả, không bao giờ ném)", () => {
     assert.equal(init.headers["Content-Type"], "application/json");
     assert.deepEqual(JSON.parse(init.body), { q: "mi hao hao" });
     assert.ok(init.signal, "có signal để hủy / hết giờ");
+  });
+  test("q gửi đi là NFC (câu NFD, kể cả dài hơn 200 code unit ở NFD)", async () => {
+    for (const w of ["Phở bò", "Bánh quế", "Bột ngọt ộ", "Sữa chua", "ộ".repeat(200)]) {
+      const nfd = w.normalize("NFD");
+      const fetch = fakeFetch({ body: { ket_qua: [] } });
+      const r = await tg.searchGoogle({ base: BASE, token: TOKEN, q: nfd, fetch });
+      assert.equal(r.ok, true);
+      const sent = JSON.parse(fetch.calls[0].init.body).q;
+      assert.equal(sent, w.normalize("NFC"));
+      assert.equal(sent, sent.normalize("NFC"));
+    }
   });
   test("200 không có kết quả → ok, items rỗng; cache không phải true → false", async () => {
     const { r } = await call({ body: { ket_qua: [], cache: false } });
