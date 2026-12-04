@@ -5,11 +5,12 @@
 - TtlCache: bộ nhớ đệm trong RAM (tối đa 500 mục, 7 ngày; đồng hồ truyền vào được). Mất khi máy chủ ngủ / khởi động lại.
 - HourLimiter: đếm lượt trong 3.600 giây gần nhất (cửa sổ trượt, RAM), cho trần cả máy chủ và trần mỗi người.
 - UtcDayLimiter: trần ngày UTC cả máy chủ (vòng 2). MonthGuard + read_account_usage: trần tháng qua account.json của
-  SerpApi (miễn phí, không tính lượt: https://serpapi.com/account-api), giữ 10 phút + cộng lượt đã gọi từ lúc đọc;
-  đọc account hết giờ 5 giây (ACCOUNT_TIMEOUT_S, vòng 3).
+  SerpApi (miễn phí, không tính lượt: https://serpapi.com/account-api), giữ 2 phút (ACCOUNT_TTL_S 120, đợt tra-gg-sau;
+  trước 10 phút) + cộng lượt đã gọi từ lúc đọc; đọc account hết giờ 5 giây (ACCOUNT_TIMEOUT_S, vòng 3).
 - search: gọi SerpApi bằng urllib của thư viện chuẩn (KHÔNG dùng thư viện HTTP của requirements-dev: ảnh Docker không có), engine=google, gl=vn, hl=vi,
-  num=10, hết giờ 15 giây; hàm gọi mạng (fetch) truyền vào được để test. Lỗi -> SerpApiError(kind), không kèm câu lỗi
-  gốc (câu lỗi của urllib có thể chứa URL có khóa).
+  num=10, hết giờ 25 giây (đợt tra-gg-sau; trước 15); hàm gọi mạng (fetch) truyền vào được để test. Lỗi ->
+  SerpApiError(kind, log_name), không kèm câu lỗi gốc (câu lỗi của urllib có thể chứa URL có khóa); log_name = tên
+  loại lỗi cho nhật ký, danh sách cố định (đợt tra-gg-sau).
 - parse_results / parse_detail: organic_results -> tối đa 10 mục {tieu_de, link, mo_ta, anh_nho, nguon}; parse_detail
   thêm cờ cacheable ([] chỉ lưu khi chắc chắn Google không có kết quả, mọi đường dẫn tới [] (vòng 4)) + số ảnh nhỏ
   bị bỏ (vòng 3).
@@ -33,8 +34,10 @@ from urllib.parse import urlencode, urlsplit
 MAX_Q_LEN = 200
 MAX_RESULTS = 10
 SERPAPI_URL = "https://serpapi.com/search.json"
-SERPAPI_TIMEOUT_S = 15
-ACCOUNT_TIMEOUT_S = 5                 # đọc account.json (vòng 3): tối đa 5 giây, cả lượt máy chủ ~20 giây (5 + 15)
+# Chờ SerpApi tìm (đợt tra-gg-sau: 15 -> 25): lần chạy thật vòng 11 của đợt ocr-kwe-gg chờ ~14,8 giây, sát 15; hết
+# giờ thì người dùng thấy lỗi trong khi lượt có thể vẫn bị SerpApi trừ. App chờ 45 giây (src/tra-google.js).
+SERPAPI_TIMEOUT_S = 25
+ACCOUNT_TIMEOUT_S = 5                 # đọc account.json (vòng 3): tối đa 5 giây, cả lượt máy chủ ~30 giây (5 + 25)
 MAX_RESPONSE_BYTES = 2 * 1024 * 1024  # phản hồi SerpApi lớn hơn -> coi như dữ liệu lạ
 MAX_THUMB_DATA = 8 * 1024             # ảnh nhỏ dạng data: tối đa 8 KB (cả chuỗi)
 # Ảnh nhỏ https (vòng 3, hướng (b)): máy ĐÚNG serpapi.com và đường dẫn bắt đầu /searches/ (ảnh SerpApi lưu lại), hoặc
@@ -44,7 +47,10 @@ THUMB_PATH_PREFIX = "/searches/"
 THUMB_HOST_SUFFIX = ".gstatic.com"
 _DOT_SEGMENTS = {".", "..", "%2e", "%2e%2e", ".%2e", "%2e."}  # trình duyệt gộp các đoạn này -> đường khác /searches/
 SERPAPI_ACCOUNT_URL = "https://serpapi.com/account.json"
-ACCOUNT_TTL_S = 600                   # giữ kết quả account.json 10 phút trong RAM
+# Giữ kết quả account.json trong RAM (đợt tra-gg-sau: 600 -> 120 giây): account.json miễn phí và chỉ đọc khi sắp gọi
+# SerpApi thật (≤ 30 lần / giờ theo trần giờ), nên đọc thường hơn không tốn lượt; số lượt tháng lệch so với lượt dùng
+# ngoài máy chủ (bảng điều khiển, máy khác) tối đa 2 phút thay vì 10 phút; vẫn cộng lượt đã gọi từ lúc đọc.
+ACCOUNT_TTL_S = 120
 # Google không có kết quả: SerpApi trả search_metadata.status "Success" + error "Google hasn't returned any results for
 # this query." và search_information.organic_results_state "Fully empty" (https://serpapi.com/api-status-and-error-codes:
 # "Status: Success with empty organic results in Google Search API").

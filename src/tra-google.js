@@ -24,9 +24,10 @@ export const KEYWORD_METHOD = "K2";
 export const GOOGLE_SEARCH_URL = "https://www.google.com/search?q=";
 /** Câu tra người dùng gõ: tối đa chừng này ký tự (như máy chủ MAX_Q_LEN). */
 export const USER_QUERY_MAX = 200;
-/** Hết giờ chờ máy chủ tra Google (vòng 3: máy chủ tối đa ~20 giây = đọc số lượt tháng 5 + tìm 15; cộng thời gian máy
- *  chủ ngủ dậy). */
-export const TRA_GOOGLE_TIMEOUT_MS = 30000;
+/** Hết giờ chờ máy chủ tra Google (đợt tra-gg-sau: 30000 → 45000) = đọc số lượt tháng 5 + chờ khóa khi một yêu cầu
+ *  đứng trước đang đọc số lượt tháng 5 + tìm 25 + 10 dư (cho máy chủ ngủ dậy / mạng). Hết giờ của máy chủ (urllib)
+ *  tính theo từng thao tác mạng nên các số trên là danh nghĩa. Test kiểm app ≥ máy chủ + 10 giây. */
+export const TRA_GOOGLE_TIMEOUT_MS = 45000;
 export const RESULTS_MAX = 10;
 const URL_MAX = 2048;
 const TITLE_MAX = 300;
