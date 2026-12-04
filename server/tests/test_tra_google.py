@@ -98,7 +98,7 @@ class Clock:
 
 def make_tg_app(fetch=None, clock=None, **kw):
     kw.setdefault("serpapi_key", KEY)
-    # trần ngày mặc định 6 (vòng 2) nhỏ hơn số lượt các test trần giờ cần: test trần ngày đặt riêng
+    # trần ngày mặc định (6 ở vòng 2, 25 từ vòng 9) nhỏ hơn số lượt các test trần giờ cần: test trần ngày đặt riêng
     kw.setdefault("tra_google_per_day", 10_000)
     return app_module.create_app(make_settings(**kw), engine=FakeEngine(), tra_google_fetch=fetch or FakeSerp(),
                                  tra_google_clock=clock)
@@ -562,8 +562,9 @@ def test_cua_so_truot_nha_luot_cu_giua_gio_retry_after_dung_giay():
     assert len(fake.calls) == 3
 
 
-def test_tran_ngay_mac_dinh_6_dem_luot_that_theo_ngay_utc():
-    assert Settings().tra_google_per_day == 6
+def test_tran_ngay_mac_dinh_25_dem_luot_that_theo_ngay_utc():
+    # vòng 9 (04/12/2026): chủ dự án nâng mặc định 6 -> 25
+    assert Settings().tra_google_per_day == 25
     clock = Clock(1000.0)  # 1000 giây sau 00:00 UTC ngày 1970-01-01
     fake = FakeSerp((200, serp_body()))
     app = make_tg_app(fake, clock, tra_google_per_day=3)
@@ -597,6 +598,56 @@ def test_tran_gio_chan_thi_khong_tieu_luot_ngay():
     r = post(app, {"q": "c"}, ip="198.51.100.32")
     assert r.status_code == 429 and r.json()["loi"] != tra_google.MSG_SERVER_CAP.format(retry=3600)
     assert len(fake.calls) == 2
+
+
+# ---------------- vòng 9: trần ngày mặc định 25 (chủ dự án nâng từ 6, 04/12/2026) ----------------
+
+def tg_app_tu_env(env, fake, clock):
+    """App dựng từ load_settings(env) THẬT (không qua make_tg_app, vốn đặt trần ngày 10.000)."""
+    return app_module.create_app(load_settings(env), engine=FakeEngine(), tra_google_fetch=fake, tra_google_clock=clock)
+
+
+def chay_den_tran_ngay(app, fake, n_qua):
+    """Gửi n_qua lượt khác câu, khác IP (AUTH_MODE=off: khác IP = khác người, không chạm 10 / người / giờ
+    hay trần IP / phút): tất cả phải 200; lượt n_qua + 1 phải 429 day_cap. Trả phản hồi lượt bị chặn."""
+    for i in range(n_qua):
+        r = post(app, {"q": f"tran ngay {i}"}, ip=f"198.51.100.{100 + i}")
+        assert r.status_code == 200, (i + 1, r.status_code, r.text)
+    assert len(fake.calls) == n_qua
+    return post(app, {"q": "tran ngay vuot"}, ip="198.51.100.200")
+
+
+def test_mac_dinh_env_trong_tran_ngay_25_cac_tran_khac_giu_nguyen():
+    s = load_settings({})
+    assert s.tra_google_per_day == 25
+    # giữ nguyên: trần tháng 200, trần giờ máy chủ 30, 10 / người / giờ, bộ nhớ đệm 7 ngày
+    assert s.tra_google_month_cap == 200 and s.tra_google_per_hour == 30 and s.tra_google_user_per_hour == 10
+    assert s.tra_google_cache_days == 7
+    assert tra_google.CACHE_MAX_ITEMS == 500 and tra_google.CACHE_TTL_S == 7 * 86400
+
+
+def test_mac_dinh_luot_25_qua_luot_26_bi_chan_day_cap():
+    clock = Clock(1000.0)  # 1000 giây sau 00:00 UTC
+    fake = FakeSerp(account=(200, account_body(0)))
+    app = tg_app_tu_env({"SERPAPI_KEY": KEY}, fake, clock)
+    r = chay_den_tran_ngay(app, fake, 25)
+    assert r.status_code == 429 and set(r.json()) == {"loi", "ma"} and r.json()["ma"] == "day_cap"
+    assert r.headers["retry-after"] == str(86400 - 1000)  # tới 00:00 UTC hôm sau
+    assert len(fake.calls) == 25  # lượt 26 không gọi SerpApi
+    clock.t = 86400.0  # sang ngày UTC mới
+    assert post(app, {"q": "tran ngay vuot"}, ip="198.51.100.201").status_code == 200
+
+
+def test_tra_google_per_day_dat_ro_5_thang_mac_dinh():
+    # lần chạy thật dùng TRA_GOOGLE_PER_DAY=5: đặt rõ vẫn thắng mặc định 25
+    assert load_settings({"TRA_GOOGLE_PER_DAY": "5"}).tra_google_per_day == 5
+    clock = Clock(1000.0)
+    fake = FakeSerp(account=(200, account_body(0)))
+    app = tg_app_tu_env({"SERPAPI_KEY": KEY, "TRA_GOOGLE_PER_DAY": "5"}, fake, clock)
+    r = chay_den_tran_ngay(app, fake, 5)
+    assert r.status_code == 429 and r.json()["ma"] == "day_cap"
+    assert r.headers["retry-after"] == str(86400 - 1000)
+    assert len(fake.calls) == 5
 
 
 def test_tran_thang_qua_account_api():
@@ -770,7 +821,7 @@ def test_khoa_va_q_khong_co_trong_log_va_phan_hoi(caplog):
 def test_settings_mac_dinh_va_doc_bien():
     s = load_settings({})
     assert s.serpapi_key == "" and s.tra_google_per_hour == 30 and s.tra_google_user_per_hour == 10
-    assert s.tra_google_cache_days == 7 and s.tra_google_per_day == 6 and s.tra_google_month_cap == 200
+    assert s.tra_google_cache_days == 7 and s.tra_google_per_day == 25 and s.tra_google_month_cap == 200
     s = load_settings({"SERPAPI_KEY": "  " + KEY + " ", "TRA_GOOGLE_PER_HOUR": "5", "TRA_GOOGLE_USER_PER_HOUR": "2",
                        "TRA_GOOGLE_CACHE_DAYS": "3", "TRA_GOOGLE_PER_DAY": "4", "TRA_GOOGLE_MONTH_CAP": "150"})
     assert s.serpapi_key == KEY and s.tra_google_per_hour == 5 and s.tra_google_user_per_hour == 2
