@@ -3,9 +3,9 @@
 // đệm, các trần lượt; server/README.md mục /tra-google).
 // - googleUrl(q): link tự mở Google (khi máy chủ lỗi / 0 kết quả).
 // - traGoogleUrl(base): <gốc máy chủ OCR>/tra-google.
-// - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách KEYWORD_METHOD (M5 từ đợt kwe-sua-2:
-//   K2 trên hàng bỏ chữ rác bao bì + logo đầu câu; trước đó K2: 3 dòng chữ to nhất, giữ dấu, + số đo) của
-//   src/keywords.js (PLAN.md).
+// - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách KEYWORD_METHOD (N6 từ đợt kwe-sua-3:
+//   M5 + logo thấp hơn / tối đa 3 từ + giữ chiều cao hàng khi bỏ khung logo; trước đó M5 (đợt kwe-sua-2): K2 trên hàng
+//   bỏ chữ rác bao bì + logo đầu câu; trước nữa K2: 3 dòng chữ to nhất, giữ dấu, + số đo) của src/keywords.js (PLAN.md).
 // - cleanUserQuery(s): câu người dùng sửa (NFC, cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
 // - searchGoogle({ … }): gọi máy chủ, KHÔNG bao giờ ném; lỗi → { ok: false, kind, text } (câu của giao diện).
 // - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy + đường dẫn, cắt chuỗi dài, ≤ 10).
@@ -13,18 +13,29 @@
 // Ví dụ:
 //   googleUrl("mì hảo hảo")  → "https://www.google.com/search?q=m%C3%AC%20h%E1%BA%A3o%20h%E1%BA%A3o"
 //   await searchGoogle({ base, token, q: "OMACHI Mì khoai tây 80g" }) → { ok: true, items: [{ title, link, … }], cache: false }
-import { geoRows, kMethods, mMethods, ocrText } from "./keywords.js";
+import { geoRows, kMethods, mMethods, nMethods, ocrText } from "./keywords.js";
 
 /**
- * Cách rút câu tra app dùng. Đợt kwe-sua-2 vòng 2 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-2-luat.md L5, khung đo
+ * Cách rút câu tra app dùng. Đợt kwe-sua-3 vòng 2 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-3-luat.md + lệch luật 1
+ * kwe-sua-3-luat-lech-1.md, khung đo kwe-sua-3-do.mjs --do 1 lần, commit f9456b1): N6 = M5 + mảnh logo thấp hơn
+ * (≥ 0,15 × dòng to nhất, tỷ lệ chữ hoa ≥ 0,75) + logo tối đa 3 từ + hàng mất khung logo GIỮ chiều cao cũ (sửa ca
+ * Vinamilk 8934673300759: M5 bỏ khung SUSU rồi dựng lại hàng nên h hàng 'Vinamilk' tụt 413 → 68 và bị cắt 8 từ).
+ * Đo trên 60 ca: đạt chính 49/60, đạt đủ 18/36, số đo sai 4/36, bản ẩn 49 / 18 (đều bằng M5); 4 ca thật đếm 4/4 (M5
+ * 3/4: mất Vinamilk). N5 (hãng danh mục đứng đầu) hòa mọi bậc, N6 thắng vì đơn giản hơn. Rủi ro còn lại: N6 nghĩ ra
+ * từ chính ca Vinamilk (không phải bằng chứng độc lập); ngưỡng logo 0,15 không có căn cứ ngoài ca Co.op dựng tay; 29 / 60
+ * ca đổi câu so với M5, có ca mất tên hãng ('NamDuong' 8936134361040 A / B) hoặc đưa từ không phải hãng lên đầu câu
+ * ('RESEALABLE ZIPALOCK', 'BANHSNACK'); rủi ro luật mảnh của M5 giữ nguyên ("辣 Mì cay" → "cay").
+ * Cách quay về M5: đổi KEYWORD_METHOD về "M5" (sửa kèm test hằng trong tests/tra-google.test.js, tests/kwe-sua-3.test.js)
+ * hoặc git revert commit đổi hằng.
+ * Trước đó (đợt kwe-sua-2 vòng 2 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-2-luat.md L5, khung đo
  * kwe-sua-2-do.mjs --do 1 lần): M5 = K2 trên hàng đã bỏ chữ rác bao bì (CLOSE / OPEN, "made in + tên nước", chữ không
  * La-tinh, mảnh ≤ 3 chữ cái cạnh chữ không La-tinh) + mảnh logo ngắn viết hoa ở nửa trên ghép dọc đứng đầu câu. Đo trên
  * 60 ca: đạt chính 49/60, đạt đủ 18/36, số đo sai 4/36 (bằng K2), ca thật 3/3 (K2 2/3).
- * Trước đó (đợt kwe-chu-to vòng 2): K2 = từ của 3 dòng chữ to nhất (giữ dấu, bỏ từ rác) + số đo ở cuối.
+ * Trước nữa (đợt kwe-chu-to vòng 2): K2 = từ của 3 dòng chữ to nhất (giữ dấu, bỏ từ rác) + số đo ở cuối.
  * Rủi ro đã biết của M5: luật mảnh bỏ từ Việt ngắn ≤ 3 chữ cái cạnh chữ Hán / Hàn ("辣 Mì cay" → "cay").
- * K1–K6 dùng đường cũ (rowLineInfo + kMethods), M1–M6 dùng geoRows + mMethods.
+ * K1–K6 dùng đường cũ (rowLineInfo + kMethods), M1–M6 dùng geoRows + mMethods, N1–N6 dùng geoRows + nMethods.
  */
-export const KEYWORD_METHOD = "M5";
+export const KEYWORD_METHOD = "N6";
 
 export const GOOGLE_SEARCH_URL = "https://www.google.com/search?q=";
 /** Câu tra người dùng gõ: tối đa chừng này ký tự (như máy chủ MAX_Q_LEN). */
@@ -78,14 +89,19 @@ export function cleanUserQuery(s) {
 
 /**
  * Chữ OCR của máy chủ (items [{ text, poly, score }]) → { text, words, query }: text = chữ theo hàng (khung 1),
- * query = câu của cách KEYWORD_METHOD (câu giữ dấu, ≤ 8 từ, số đo cuối): M* → mMethods(t1, rIndex, geoRows(items)),
- * K* → kMethods(t1, rIndex, hàng của rowLineInfo) như cũ; words = các từ của query (tách dấu cách).
+ * query = câu của cách KEYWORD_METHOD (câu giữ dấu, ≤ 8 từ, số đo cuối): N* → nMethods(t1, rIndex, geoRows(items),
+ * { products }), M* → mMethods(t1, rIndex, geoRows(items)), K* → kMethods(t1, rIndex, hàng của rowLineInfo) như cũ;
+ * words = các từ của query (tách dấu cách). Tham số thứ 4 `method` chỉ để test; tham số thứ 5 { products } = danh mục
+ * app (chỉ N5 dùng; N6 không cần nên main.js không truyền).
  * t1 = module public/chup-mat-do/t1.mjs, rIndex = buildRankIndex của src/front-rank.js (main.js: loadFrontSearch).
  */
-export function pickKeywords(t1, rIndex, items, method = KEYWORD_METHOD) {
+export function pickKeywords(t1, rIndex, items, method = KEYWORD_METHOD, { products } = {}) {
   const list = Array.isArray(items) ? items : [];
   const rows = t1.rowLineInfo(t1.ocrItems([{ items: list }]));
-  const query = (method.startsWith("M") ? mMethods(t1, rIndex, geoRows(list)) : kMethods(t1, rIndex, rows))[method] ?? "";
+  const all = method.startsWith("N") ? nMethods(t1, rIndex, geoRows(list), { products })
+    : method.startsWith("M") ? mMethods(t1, rIndex, geoRows(list))
+      : kMethods(t1, rIndex, rows);
+  const query = all[method] ?? "";
   return { text: ocrText(rows), words: query ? query.split(" ") : [], query };
 }
 

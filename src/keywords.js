@@ -769,7 +769,8 @@ export function mMethods(t1, rIndex, rows) {
 // ==== kwe-sua-3: các cách N* (bắt đầu) ====
 // Đợt kwe-sua-3: sửa M5 (app đang dùng) để không mất tên hãng. Luật chốt trước: test-ocr/chup-mat-do/kwe-sua-3-luat.md
 // (L4, commit 33bc7df), khung đo test-ocr/chup-mat-do/kwe-sua-3-do.mjs. Mọi cách xây trên M5 (làm sạch có luật mảnh,
-// logo theo khung, 3 dòng to nhất, số đo cuối). KHÔNG đổi M1–M6 / K* / E* ở trên; app vẫn dùng M5 (KEYWORD_METHOD).
+// logo theo khung, 3 dòng to nhất, số đo cuối). KHÔNG đổi M1–M6 / K* / E* ở trên. Vòng 2: --do (lệch luật 1) chọn N6,
+// app dùng N6 (KEYWORD_METHOD của src/tra-google.js).
 // Không ghi cứng tên hãng / sản phẩm ở phần này (tests/kwe-sua-3.test.js đọc nguồn kiểm); hãng của N5 lấy từ danh mục.
 //
 // Ví dụ (dòng giả):
