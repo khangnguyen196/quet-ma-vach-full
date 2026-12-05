@@ -1,0 +1,101 @@
+{
+ "ghiChu": "DỰNG TAY (đợt kwe-sua-3 P0.5), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại; chỉ để kiểm hồi quy. Dựng từ tests/fixtures/kwe-coop.json (OCR R1 trên máy) với đúng 2 thay đổi: (a) dòng 3 'Mui Bin Tinh Sy l-t' → 'Mui Bin Tinh Sãy l-t' như ảnh chụp màn hình điện thoại; (b) khung COOP giữ cạnh trên y 355, thu chiều cao 83 → 65 = giá trị nguyên LỚN NHẤT làm M5 (code đợt kwe-sua-2) ra đúng câu 'Select Mui Bin Tinh Sãy IODIZES REFINED SEA' (h 66 vẫn ra câu có COOP vì 66 ≥ 0,25 × 264). Dựng để M5 trượt. Ảnh chụp màn hình gốc chụp 20:48–20:50 ngày 04/12/2026, TRƯỚC khi M5 lên Pages (21:58): câu trên ảnh là câu K2, chưa có bằng chứng M5 mất COOP trên điện thoại. Không có ảnh trong repo.",
+ "dungTay": true,
+ "goc": "tests/fixtures/kwe-coop.json",
+ "nhan": {
+  "thuong_hieu": "COOP Select",
+  "ten": "Muối Biển Tinh Sấy I-Ốt",
+  "khoi_luong": "",
+  "nguon": "câu mong muốn của chủ dự án kiểu 'COOP Select refined sea salt' hoặc 'COOP Select Muối Biển Tinh Sấy'"
+ },
+ "items": [
+  {
+   "text": "COOP",
+   "score": 0.99978,
+   "poly": [
+    [
+     69,
+     355
+    ],
+    [
+     316,
+     355
+    ],
+    [
+     316,
+     420
+    ],
+    [
+     69,
+     420
+    ]
+   ]
+  },
+  {
+   "text": "Select",
+   "score": 0.99992,
+   "poly": [
+    [
+     33,
+     431
+    ],
+    [
+     794,
+     431
+    ],
+    [
+     794,
+     695
+    ],
+    [
+     33,
+     695
+    ]
+   ]
+  },
+  {
+   "text": "Mui Bin Tinh Sãy l-t",
+   "score": 0.96473,
+   "poly": [
+    [
+     89,
+     662
+    ],
+    [
+     744,
+     681
+    ],
+    [
+     741,
+     768
+    ],
+    [
+     86,
+     749
+    ]
+   ]
+  },
+  {
+   "text": "IODIZES REFINED SEA SALT",
+   "score": 0.97781,
+   "poly": [
+    [
+     171,
+     736
+    ],
+    [
+     672,
+     765
+    ],
+    [
+     669,
+     814
+    ],
+    [
+     168,
+     785
+    ]
+   ]
+  }
+ ]
+}

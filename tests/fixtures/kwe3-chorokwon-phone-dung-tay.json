@@ -1,0 +1,145 @@
+{
+ "ghiChu": "DỰNG TAY (chép đúng hàm chorokwonPhoneItems của tests/kwe-sua-2.test.js, đợt kwe-sua-2 vòng 2), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại; chỉ để kiểm hồi quy. Từ tests/fixtures/kwe-chorokwon.json bỏ 2 khung '异' và 'RON TEA', thêm MỘT khung '异大 RON TEA' (như ảnh chụp màn hình điện thoại) = hình chữ nhật bao 2 khung máy (x 192–463, y 750–911), score 0,9. Ảnh chụp màn hình gốc là câu K2 (trước khi M5 lên Pages). Không có ảnh trong repo.",
+ "dungTay": true,
+ "goc": "tests/fixtures/kwe-chorokwon.json",
+ "nhan": {
+  "thuong_hieu": "Chorokwon",
+  "ten": "Honey Citron Tea",
+  "khoi_luong": "1 kg",
+  "nguon": "câu mong muốn của chủ dự án kiểu 'CHO LOC WON honey citron tea' hoặc 'Chorokwon citron tea'"
+ },
+ "items": [
+  {
+   "text": "←CLOSE-",
+   "score": 0.90932,
+   "poly": [
+    [
+     382,
+     228
+    ],
+    [
+     566,
+     218
+    ],
+    [
+     568,
+     258
+    ],
+    [
+     384,
+     268
+    ]
+   ]
+  },
+  {
+   "text": "CHO",
+   "score": 0.99514,
+   "poly": [
+    [
+     394,
+     659
+    ],
+    [
+     501,
+     661
+    ],
+    [
+     500,
+     711
+    ],
+    [
+     393,
+     709
+    ]
+   ]
+  },
+  {
+   "text": "MADE IN KOREA",
+   "score": 0.99445,
+   "poly": [
+    [
+     213,
+     693
+    ],
+    [
+     359,
+     745
+    ],
+    [
+     349,
+     775
+    ],
+    [
+     203,
+     723
+    ]
+   ]
+  },
+  {
+   "text": "LOC",
+   "score": 0.94496,
+   "poly": [
+    [
+     399,
+     693
+    ],
+    [
+     492,
+     693
+    ],
+    [
+     492,
+     728
+    ],
+    [
+     399,
+     728
+    ]
+   ]
+  },
+  {
+   "text": "WON",
+   "score": 0.98915,
+   "poly": [
+    [
+     395,
+     719
+    ],
+    [
+     489,
+     716
+    ],
+    [
+     490,
+     751
+    ],
+    [
+     396,
+     754
+    ]
+   ]
+  },
+  {
+   "text": "异大 RON TEA",
+   "score": 0.9,
+   "poly": [
+    [
+     192,
+     750
+    ],
+    [
+     463,
+     750
+    ],
+    [
+     463,
+     911
+    ],
+    [
+     192,
+     911
+    ]
+   ]
+  }
+ ]
+}
