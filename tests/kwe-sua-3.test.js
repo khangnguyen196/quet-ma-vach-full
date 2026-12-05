@@ -373,6 +373,46 @@ const BEGIN = "// ==== kwe-sua-3: các cách N* (bắt đầu) ====";
 const END = "// ==== kwe-sua-3: các cách N* (hết) ====";
 const BANNED = /chorokwon|coop|co\.op|vifon|citron|honey|vinamilk|susu/i;
 
+/**
+ * Vòng 2 (GỢI Ý 3 của reviewer vòng 1): thêm hãng của 30 mã đo, đọc từ cột thuong_hieu của test-ocr/truth.csv (CHỈ
+ * ĐỌC); chỉ tên có ≥ 4 chữ cái a-z sau normalize; so NGUYÊN từ (cụm từ) trên dòng đã normalize.
+ */
+function parseCsvLine(line) {
+  const out = [];
+  let cur = "";
+  let q = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (q) {
+      if (c === '"' && line[i + 1] === '"') { cur += '"'; i++; } else if (c === '"') q = false; else cur += c;
+    } else if (c === '"') q = true;
+    else if (c === ",") { out.push(cur); cur = ""; } else cur += c;
+  }
+  out.push(cur);
+  return out;
+}
+const TRUTH = fs.readFileSync(fileURLToPath(new URL("../test-ocr/truth.csv", import.meta.url)), "utf8").replace(/^﻿/, "").split(/\r?\n/).filter(Boolean);
+const HEAD = parseCsvLine(TRUTH[0]);
+const TRUTH_BRANDS = TRUTH.slice(1).map(parseCsvLine).map((r) => ({ code: r[HEAD.indexOf("code")], brand: r[HEAD.indexOf("thuong_hieu")] }));
+/** 30 mã đo (danh sách cứng như ALL_CODES của test-ocr/chup-mat-do/nang-t1-do.mjs; test dưới kiểm trùng). */
+const MEASURED = [
+  "8934572260543", "8934588022111", "8934614031322", "8934673300759", "8934803043891", "8934804025766",
+  "8934840000130", "8934988020021", "8935001214274", "8935039511024", "8935049501503", "8935049511021",
+  "8936012061321", "8936016140060", "8936017367107", "8936017368111", "8936025773181", "8936028641487",
+  "8936036020977", "8936036023633", "8936036027099", "8936036029819", "8936045081310", "8936071070340",
+  "8936079120276", "8936134361040", "8936221043071", "8936221044160", "8938501141040", "8938501141477",
+];
+const MEASURED_BRANDS = [...new Set(MEASURED
+  .map((c) => TRUTH_BRANDS.find((r) => r.code === c)?.brand ?? "")
+  .map((b) => kw.normalize(b))
+  .filter((b) => b.replace(/[^a-z]/g, "").length >= 4))];
+
+/** Dòng (đã normalize) chứa NGUYÊN cụm hãng nào của 30 mã đo: [] nếu không. */
+const measuredBrandHits = (line) => {
+  const n = ` ${kw.normalize(line)} `;
+  return MEASURED_BRANDS.filter((b) => n.includes(` ${b} `));
+};
+
 /** Lỗi luật đọc nguồn của một chuỗi mã: [] nếu đạt. */
 function sourceProblems(src) {
   const a = src.indexOf(BEGIN);
@@ -380,9 +420,12 @@ function sourceProblems(src) {
   if (a < 0 || b < 0 || b < a) return ["không thấy đủ 2 dấu mốc của phần N*"];
   if (src.indexOf(BEGIN, a + 1) >= 0 || src.indexOf(END, b + 1) >= 0) return ["dấu mốc phần N* bị lặp"];
   const out = [];
-  src.slice(a, b).split("\n").forEach((line, i) => { if (BANNED.test(line)) out.push(`dòng ${i + 1} của phần N*: ${line.trim()}`); });
-  // mọi export N* (nMethods, upperRatio, N_*) phải nằm trong phần N*
-  for (const name of ["nMethods", "upperRatio", "N_LOGO_H_MIN", "N_UPPER_MIN", "N_LOGO_WORDS_MAX", "N_BRAND_WORDS_MAX", "N_BRAND_ONE_WORD_LETTERS"]) {
+  src.slice(a, b).split("\n").forEach((line, i) => {
+    if (BANNED.test(line)) out.push(`dòng ${i + 1} của phần N*: ${line.trim()}`);
+    for (const h of measuredBrandHits(line)) out.push(`dòng ${i + 1} của phần N* có hãng đo "${h}": ${line.trim()}`);
+  });
+  // mọi export N* (nMethods, nBrandWords, upperRatio, N_*) phải nằm trong phần N*
+  for (const name of ["nMethods", "nBrandWords", "upperRatio", "N_LOGO_H_MIN", "N_UPPER_MIN", "N_LOGO_WORDS_MAX", "N_BRAND_WORDS_MAX", "N_BRAND_ONE_WORD_LETTERS"]) {
     const at = src.search(new RegExp(`export (?:const|function) ${name}\\b`));
     if (at < 0 || at < a || at > b) out.push(`${name} không nằm trong phần N*`);
   }
@@ -402,6 +445,41 @@ describe("luật đọc nguồn (L4)", () => {
     assert.ok(sourceProblems(`${src}\nexport function nMethods2() {}\n`).length === 0, "tên khác không bị bắt nhầm");
     const moved = src.replace("export function upperRatio", "function upperRatio") + "\nexport function upperRatio() {}\n";
     assert.ok(sourceProblems(moved).some((p) => p.includes("upperRatio")));
+  });
+  test("hãng của 30 mã đo (truth.csv, ≥ 4 chữ cái): danh sách đọc đúng, so nguyên cụm từ", async () => {
+    const { ALL_CODES } = await import("../test-ocr/chup-mat-do/nang-t1-do.mjs");
+    assert.deepEqual(MEASURED, ALL_CODES);
+    assert.equal(MEASURED_BRANDS.length, 25);
+    for (const b of ["vinamilk", "wonderfarm", "moc chau milk", "coca cola", "chin su", "o star", "gold coin", "poca", "fami"]) {
+      assert.ok(MEASURED_BRANDS.includes(b), b);
+    }
+    for (const b of ["7up", "kun", ""]) assert.ok(!MEASURED_BRANDS.includes(b), b); // < 4 chữ cái
+    assert.deepEqual(measuredBrandHits("// ví dụ Wonderfarm 330ml"), ["wonderfarm"]);
+    assert.deepEqual(measuredBrandHits("const x = 'Mộc Châu Milk';"), ["moc chau milk"]);
+    assert.deepEqual(measuredBrandHits("// wonderfarms, pocas, simplyx"), []); // nguyên từ, không chuỗi con
+    assert.deepEqual(measuredBrandHits("// Mộc Châu"), []); // thiếu một phần của cụm
+  });
+  test("mẫu sai: hãng đo ghi cứng trong phần N* → bắt được; ngoài phần N* → không", () => {
+    assert.ok(sourceProblems(src.replace(END, `const HINT = "Wonder${"farm"}";\n${END}`)).some((p) => p.includes("wonderfarm")));
+    assert.ok(sourceProblems(src.replace(END, `// ví dụ: Gold ${"Coin"} 1kg\n${END}`)).some((p) => p.includes("gold coin")));
+    assert.ok(sourceProblems(src.replace(END, `const B = ["Om${"achi"}"];\n${END}`)).some((p) => p.includes("omachi")));
+    assert.deepEqual(sourceProblems(src.replace(END, `const K = "kun";\n${END}`)), []); // 3 chữ cái không cấm
+    assert.deepEqual(sourceProblems(`${src}\nconst OUTSIDE = "Wonder${"farm"}";\n`), []);
+  });
+  test("nBrandWords: hàm thuần trả cụm hãng N5; nMethods (N5) gọi chính hàm đó", () => {
+    assert.deepEqual(kw.nBrandWords(t1, rIndex, geo(FIX.vinamilkA), { products }), ["Vinamilk"]);
+    assert.deepEqual(kw.nBrandWords(t1, rIndex, geo(FIX.vinamilkB), { products }), ["Vinamilk"]);
+    assert.deepEqual(kw.nBrandWords(t1, rIndex, geo(FIX.coop), { products }), ["Select", "COOP"]);
+    assert.deepEqual(kw.nBrandWords(t1, rIndex, geo(FIX.coop)), []);
+    assert.deepEqual(kw.nBrandWords(t1, rIndex, []), []);
+    const a = src.indexOf("export function nMethods");
+    const body = src.slice(a, src.indexOf(END));
+    assert.ok(/nBrandWords\(t1, rIndex, rows, \{ products \}\)/.test(body), "nMethods phải gọi nBrandWords(t1, rIndex, rows, { products })");
+    assert.ok(!body.includes("brandWordsOf("), "nMethods không gọi thẳng brandWordsOf");
+    for (const [k, items] of Object.entries(FIX)) {
+      const w = kw.nBrandWords(t1, rIndex, geo(items), { products });
+      if (w.length) assert.ok(N(items).N5.startsWith(`${w.join(" ")} `), k);
+    }
   });
   test("phần M* của đợt kwe-sua-2 vẫn còn nguyên dấu mốc", () => {
     assert.ok(src.includes("// ==== kwe-sua-2: các cách M* (bắt đầu) ===="));
