@@ -188,7 +188,9 @@ describe("cleanItems (lọc lại kết quả máy chủ)", () => {
 // test-ocr/chup-mat-do/kwe-chu-to-luat.md, PLAN.md mục đợt kwe-chu-to).
 // Đợt kwe-sua-2 vòng 2: app đổi từ K2 sang M5 (luật L5 của test-ocr/chup-mat-do/kwe-sua-2-luat.md, --do chọn M5).
 // Các đầu vào cũ dưới đây không có chữ rác bao bì / logo nên M5 ra ĐÚNG câu K2 (test giữ phép so K2, thêm phép so M5).
-describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)", () => {
+// Đợt kwe-sua-3 vòng 2: app đổi từ M5 sang N6 (lệch luật 1 của test-ocr/chup-mat-do/kwe-sua-3-luat.md, --do 1 lần chọn
+// N6). Test M5 cũ giữ bằng tham số method "M5"; câu mặc định so với nMethods(...).N6.
+describe("pickKeywords (đúng cách KEYWORD_METHOD = N6 của src/keywords.js; M5 qua tham số method)", () => {
   const items = [
     { text: "OMACHI", poly: [[10, 10], [410, 10], [410, 50], [10, 50]], score: 0.99 },
     { text: "Mì khoai tây xyzqw", poly: [[10, 70], [410, 70], [410, 110], [10, 110]], score: 0.98 },
@@ -196,11 +198,12 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)"
   ];
   const rowsOf = (it) => t1.rowLineInfo(t1.ocrItems([{ items: it }]));
   const m5 = (it) => kw.mMethods(t1, rIndex, kw.geoRows(it)).M5;
+  const n6 = (it) => kw.nMethods(t1, rIndex, kw.geoRows(it)).N6;
   const fixture = (name) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8"));
-  test("hằng KEYWORD_METHOD = M5", () => {
-    assert.equal(tg.KEYWORD_METHOD, "M5");
+  test("hằng KEYWORD_METHOD = N6 (đợt kwe-sua-3; trước M5)", () => {
+    assert.equal(tg.KEYWORD_METHOD, "N6");
   });
-  test("3 ca thật (fixture): pickKeywords ra đúng câu M5 (khác K2 ở Chorokwon / Co.op)", () => {
+  test("3 ca thật (fixture): pickKeywords(…, \"M5\") ra đúng câu M5 (khác K2 ở Chorokwon / Co.op)", () => {
     const want = {
       "kwe-vifon.json": ["VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g", "VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g"],
       "kwe-chorokwon.json": ["CHO LOC WON TEA", "RON TEA KOREA WON LOC CLOSE"],
@@ -208,7 +211,7 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)"
     };
     for (const [file, [qM5, qK2]] of Object.entries(want)) {
       const it = fixture(file).items;
-      const k = tg.pickKeywords(t1, rIndex, it);
+      const k = tg.pickKeywords(t1, rIndex, it, "M5");
       assert.equal(k.query, qM5, file);
       assert.equal(k.query, m5(it), file);
       assert.deepEqual(k.words, qM5.split(" "), file);
@@ -217,10 +220,43 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)"
       assert.equal(tg.pickKeywords(t1, rIndex, it, "K2").query, qK2, file);
     }
   });
-  test("chữ OCR theo hàng + từ khóa + câu tra = kMethods(...).K2 = mMethods(...).M5", () => {
+  test("ca thật (fixture): pickKeywords mặc định ra đúng câu N6, Vinamilk A / B có 'Vinamilk'", () => {
+    const vin = fixture("kwe3-vinamilk.json").items;
+    const cases = {
+      vifon: [fixture("kwe-vifon.json").items, "VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g"],
+      chorokwon: [fixture("kwe-chorokwon.json").items, "CHO LOC WON TEA"],
+      chorokwonPhone: [fixture("kwe3-chorokwon-phone-dung-tay.json").items, "CHO LOC WON TEA"],
+      coop: [fixture("kwe-coop.json").items, "COOP Select Mui Bin Tinh IODIZES REFINED SEA"],
+      coopPhone: [fixture("kwe3-coop-phone-dung-tay.json").items, "COOP Select Mui Bin Tinh Sãy IODIZES REFINED"],
+      vinamilkA: [vin.A, "SUSU Vinamilk Viet Quát Chuói Tao Bao 80ml"],
+      vinamilkB: [vin.B, "SUSU Vinamilk Viet Quát Chuói Tao Bao 80ml"],
+    };
+    for (const [name, [it, want]] of Object.entries(cases)) {
+      const k = tg.pickKeywords(t1, rIndex, it);
+      assert.equal(k.query, want, name);
+      assert.equal(k.query, n6(it), name);
+      assert.deepEqual(k.words, want.split(" "), name);
+      assert.equal(k.text, tg.pickKeywords(t1, rIndex, it, "M5").text, name);
+    }
+    for (const it of [vin.A, vin.B]) assert.ok(kw.normalize(tg.pickKeywords(t1, rIndex, it).query).split(" ").includes("vinamilk"));
+    // mẫu sai: còn dùng M5 thì Vinamilk mất tên hãng, Co.op điện thoại mất COOP (test bắt được)
+    for (const it of [vin.A, vin.B]) assert.ok(!kw.normalize(tg.pickKeywords(t1, rIndex, it, "M5").query).split(" ").includes("vinamilk"));
+    assert.notEqual(tg.pickKeywords(t1, rIndex, cases.coopPhone[0], "M5").query, cases.coopPhone[1]);
+  });
+  test("tham số thứ 5 { products } chuyển cho nMethods (N5 dùng danh mục; không có → N5 = N3)", () => {
+    const vin = fixture("kwe3-vinamilk.json").items.A;
+    const geo = kw.geoRows(vin);
+    assert.equal(tg.pickKeywords(t1, rIndex, vin, "N5", { products: catalog.products }).query, kw.nMethods(t1, rIndex, geo, { products: catalog.products }).N5);
+    assert.ok(tg.pickKeywords(t1, rIndex, vin, "N5", { products: catalog.products }).query.startsWith("Vinamilk "));
+    assert.equal(tg.pickKeywords(t1, rIndex, vin, "N5").query, kw.nMethods(t1, rIndex, geo).N3);
+    // N6 không dùng danh mục: có / không truyền ra cùng câu
+    assert.equal(tg.pickKeywords(t1, rIndex, vin, "N6", { products: catalog.products }).query, tg.pickKeywords(t1, rIndex, vin).query);
+  });
+  test("chữ OCR theo hàng + từ khóa + câu tra = nMethods(...).N6; M5 = kMethods(...).K2 = mMethods(...).M5", () => {
     const k = tg.pickKeywords(t1, rIndex, items);
-    assert.equal(k.query, m5(items));
-    assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(items)).K2);
+    assert.equal(k.query, n6(items));
+    assert.equal(tg.pickKeywords(t1, rIndex, items, "M5").query, m5(items));
+    assert.equal(m5(items), kw.kMethods(t1, rIndex, rowsOf(items)).K2);
     assert.equal(k.query, "OMACHI Mì khoai tây xyzqw 80g");
     assert.deepEqual(k.words, ["OMACHI", "Mì", "khoai", "tây", "xyzqw", "80g"]);
     assert.equal(k.text, "OMACHI\nMì khoai tây xyzqw\nKhối lượng tịnh 80g");
@@ -228,7 +264,8 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)"
   test("ca Vifon (fixture dựng tay, items dạng máy chủ): câu giữ dấu, có 70g, ≤ 8 từ", () => {
     const vifon = JSON.parse(fs.readFileSync(fileURLToPath(new URL("./fixtures/kwe-vifon.json", import.meta.url)), "utf8"));
     const k = tg.pickKeywords(t1, rIndex, vifon.items);
-    assert.equal(k.query, m5(vifon.items));
+    assert.equal(k.query, n6(vifon.items));
+    assert.equal(tg.pickKeywords(t1, rIndex, vifon.items, "M5").query, m5(vifon.items));
     assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(vifon.items)).K2);
     assert.ok(k.words.includes("70g"), k.query);
     assert.ok(k.words.includes("Cháo") && k.words.includes("Đông"), k.query);
@@ -244,7 +281,8 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)"
   test("chữ ngoài từ vựng vẫn vào câu (K2 không đòi từ vựng); rỗng / lạ → câu rỗng, words rỗng, không ném", () => {
     const one = [{ text: "Zzqxw", poly: [[0, 0], [9, 0], [9, 9], [0, 9]], score: 0.9 }];
     const k = tg.pickKeywords(t1, rIndex, one);
-    assert.equal(k.query, m5(one));
+    assert.equal(k.query, n6(one));
+    assert.equal(tg.pickKeywords(t1, rIndex, one, "M5").query, m5(one));
     assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(one)).K2);
     assert.deepEqual([k.query, k.words, k.text], ["Zzqxw", ["Zzqxw"], "Zzqxw"]);
     for (const v of [[], null, "x", [null, { text: 5 }]]) {
@@ -264,10 +302,11 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = M5 của src/keywords.js)"
     ];
     const idf = rIndex.index.idf;
     const vocabWords = (it) => it.flatMap((x) => kw.normalize(x.text).split(" ")).filter((w) => idf.has(w));
-    /** Phép so của test: câu khác rỗng và đúng K2 (= M5 với đầu vào này). */
+    /** Phép so của test: câu khác rỗng và đúng K2 (= M5 = N6 với đầu vào này). */
     const check = (pick) => {
       const k = pick(strange);
       assert.notEqual(k.query, "");
+      assert.equal(k.query, n6(strange));
       assert.equal(k.query, m5(strange));
       assert.equal(k.query, kw.kMethods(t1, rIndex, rowsOf(strange)).K2);
     };

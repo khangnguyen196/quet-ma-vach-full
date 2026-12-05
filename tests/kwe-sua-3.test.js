@@ -348,7 +348,7 @@ const OLD = {
   },
 };
 
-describe("không đổi M1–M6 / K* / E4 / KEYWORD_METHOD", () => {
+describe("không đổi M1–M6 / K* / E4; KEYWORD_METHOD", () => {
   for (const name of Object.keys(OLD)) {
     test(`${name}: E4 + K1–K6 + M1–M6 giữ nguyên câu`, () => {
       const items = FIX[name];
@@ -356,8 +356,8 @@ describe("không đổi M1–M6 / K* / E4 / KEYWORD_METHOD", () => {
       assert.deepEqual({ E4: kw.e4Simple(t1, rIndex, rows), ...kw.kMethods(t1, rIndex, rows), ...M(items) }, OLD[name]);
     });
   }
-  test("app vẫn dùng M5", () => {
-    assert.equal(KEYWORD_METHOD, "M5");
+  test("app dùng N6 từ vòng 2 (--do chọn N6; trước M5)", () => {
+    assert.equal(KEYWORD_METHOD, "N6");
   });
   test("nMethods: đầu vào rỗng / thiếu khung", () => {
     assert.deepEqual(kw.nMethods(t1, rIndex, []), { N1: "", N2: "", N3: "", N4: "", N5: "", N6: "" });
