@@ -1,12 +1,14 @@
 // Đợt kwe-sua-3: khung đo các cách N1–N6 (sửa M5 của trang "Tra Google" để không mất tên hãng) so với M5. Không thuộc app.
-// Luật chốt trước: test-ocr/chup-mat-do/kwe-sua-3-luat.md (sha256 = RULE_SHA256 bên dưới, commit 33bc7df) + 4 file luật
-// cũ (kwe-sua-2-luat.md, kwe-chu-to-luat.md, tra-google-luat.md, tra-google-luat-lech-1.md).
+// Luật chốt trước: test-ocr/chup-mat-do/kwe-sua-3-luat.md (sha256 = RULE_SHA256 bên dưới, commit 33bc7df) + LỆCH LUẬT 1
+// kwe-sua-3-luat-lech-1.md (sha256 = LECH1_SHA256, commit d6d07c0: thay L5 — đếm 4 ca thật, Vinamilk bắt buộc, bản ẩn
+// ≥ M5-ẩn; thêm L6 (i)–(iii), L8 in cụm hãng N5) + 4 file luật cũ (kwe-sua-2-luat.md, kwe-chu-to-luat.md,
+// tra-google-luat.md, tra-google-luat-lech-1.md).
 //
 //   node test-ocr/chup-mat-do/kwe-sua-3-do.mjs --kiem            dữ liệu giả + 6 fixture ca thật (KHÔNG đọc chữ OCR thật
 //                                                               của 60 ca; đọc cột khoi_luong của truth.csv)
 //   node test-ocr/chup-mat-do/kwe-sua-3-do.mjs --do [--ghi-de]   60 ca thật + 6 ca thật (chạy ĐÚNG 1 lần, L7)
 //
-// --do: cổng mã 3 (L7) trước khi chạy cách mới: sha256 5 file luật, worktree sạch, sha256 6 fixture, fixture Vinamilk
+// --do: cổng mã 3 (L7) trước khi chạy cách mới: sha256 6 file luật (gồm lệch luật 1), worktree sạch, sha256 6 fixture, fixture Vinamilk
 // trùng chữ OCR của 60 ca, file kết quả đợt kwe-sua-2 (sha256 + câu K2 / M5 từng ca), 18 nhãn số đo, sha256 60 file chữ
 // OCR, geoRows = rowsOf, K2 và M5 chạy lại 49 / 18 / 4; lệch hoặc lỗi bất kỳ trước khi chạy cách mới → mã 3. Lỗi sau khi
 // đã chạy N* → mã 1. Ghi D:\tmp\kwe-sua-3\ket-qua\kwe-sua-3-do.json kèm trường commit (đã có thì dừng, trừ --ghi-de).
@@ -39,6 +41,10 @@ const ROOT = path.resolve(HERE, "..", "..");
 export const RULE_FILE = path.join(HERE, "kwe-sua-3-luat.md");
 /** sha256 của kwe-sua-3-luat.md lúc commit luật 33bc7df (05/12/2026). */
 export const RULE_SHA256 = "b8803d3e78fb64540ca9d175cd0f0a0d3e044bac0cdd715c69501db3811f9ac4";
+/** Lệch luật 1 (viết trước --do, vòng 2). */
+export const LECH1_FILE = path.join(HERE, "kwe-sua-3-luat-lech-1.md");
+/** sha256 của kwe-sua-3-luat-lech-1.md lúc commit d6d07c0 (05/12/2026). */
+export const LECH1_SHA256 = "41498295e2583474697b22668bc716cf4074945a5b5e3f3b142da999b7bbb839";
 export const OUT_DIR = "D:\\tmp\\kwe-sua-3\\ket-qua";
 export const OUT_NAME = "kwe-sua-3-do.json";
 /** Kết quả đợt kwe-sua-2 (CHỈ ĐỌC): câu K2 / M5 từng ca phải trùng khi chạy lại (L7). */
@@ -63,8 +69,10 @@ export const REAL_CASES = Object.freeze({
   coopPhone: { fixture: "coopPhone", brand: "coop" },
   vinamilk: { fixture: "vinamilk", brand: "vinamilk", sets: ["A", "B"] },
 });
-/** L5: các ca bắt buộc đạt (mọi bản Co.op, mọi bản Chorokwon). */
-export const MUST_PASS = Object.freeze(["chorokwon", "chorokwonPhone", "coop", "coopPhone"]);
+/** Lệch luật 1: 4 ca thật ĐẾM (đúng 4 ca chủ dự án nêu; Co.op = OCR kiểu app = máy). */
+export const REAL_COUNTED = Object.freeze(["vifon", "chorokwon", "coop", "vinamilk"]);
+/** Lệch luật 1: ca bắt buộc đạt (mọi bản Co.op, mọi bản Chorokwon, Vinamilk A + B); 2 ca dựng tay không cộng điểm. */
+export const MUST_PASS = Object.freeze(["chorokwon", "chorokwonPhone", "coop", "coopPhone", "vinamilk"]);
 /** L7: K2 và M5 chạy lại phải đúng số đợt kwe-sua-2. */
 export const OLD_EXPECT = Object.freeze({ all: 49, du: 18, sai: 4 });
 /** L5: cổng thay M5. */
@@ -119,31 +127,39 @@ function realItems(name, fixtures = FIXTURES) {
   return { "-": fx.items };
 }
 
+/** Lệch luật 1 L8: cụm hãng N5 của một ca (đúng hàm N5 dùng; chỉ báo). */
+export const brandOf = (rIndex, products, items) => kw.nBrandWords(t1, rIndex, kw.geoRows(items), { products });
+
 /**
- * 6 ca thật (L1, L3), chỉ mục chính: → { [ca]: { truyVan: { [bộ]: { cách: câu } }, cham: { cách: { dat, bo: { [bộ]:
- * judgeReal } } } }. Ca nhiều bộ đạt khi MỌI bộ đạt.
+ * 6 ca thật (L1, L3), chỉ mục chính: → { [ca]: { truyVan: { [bộ]: { cách: câu } }, cumHang: { [bộ]: [từ] }, cham: {
+ * cách: { dat, bo: { [bộ]: judgeReal } } } } }. Ca nhiều bộ đạt khi MỌI bộ đạt.
  */
 export function realCasesOf(rIndex, products, fixtures = FIXTURES) {
   const out = {};
   for (const [name, c] of Object.entries(REAL_CASES)) {
     const sets = realItems(name, fixtures);
     const truyVan = Object.fromEntries(Object.entries(sets).map(([s, items]) => [s, queriesOf(rIndex, products, items)]));
+    const cumHang = Object.fromEntries(Object.entries(sets).map(([s, items]) => [s, brandOf(rIndex, products, items)]));
     const cham = {};
     for (const m of ALL_METHODS) {
       const bo = Object.fromEntries(Object.entries(truyVan).map(([s, q]) => [s, judgeReal(c.brand, q[m])]));
       cham[m] = { dat: Object.values(bo).every((j) => j.dat), bo };
     }
-    out[name] = { truyVan, cham };
+    out[name] = { truyVan, cumHang, cham };
   }
   return out;
 }
 
-/** Số ca thật đạt của một cách + có đạt mọi ca bắt buộc (L5) không. */
+/**
+ * Lệch luật 1: dat = số ca đạt trong 4 ca ĐẾM (REAL_COUNTED), dat6 = số ca đạt trong 6 ca (chỉ báo), batBuoc = đạt mọi
+ * ca MUST_PASS.
+ */
 export function realCount(real, method) {
-  const xs = Object.entries(real).filter(([, c]) => c.cham[method]);
+  const ok = (n) => real[n]?.cham?.[method]?.dat === true;
   return {
-    dat: xs.filter(([, c]) => c.cham[method].dat).length,
-    batBuoc: MUST_PASS.every((n) => real[n]?.cham[method]?.dat === true),
+    dat: REAL_COUNTED.filter(ok).length,
+    dat6: Object.keys(real).filter(ok).length,
+    batBuoc: MUST_PASS.every(ok),
   };
 }
 
@@ -152,29 +168,38 @@ export function realCount(real, method) {
 // ---------------------------------------------------------------------------
 
 /**
- * totals = { M5, N1…N6: totalsFull }, real = realCasesOf(...). Cách đạt: đạt chính ≥ 49, đạt đủ ≥ 18, sai ≤ 4, ca
- * thật đạt > M5, đạt mọi bản Co.op + Chorokwon. Nhiều → ca thật → đạt đủ → đạt chính → đơn giản hơn. Không có → M5.
+ * Luật chọn = L5 đã thay bằng lệch luật 1. totals = { M5, N1…N6, M5-an, N1-an…: totalsFull }, real = realCasesOf(...).
+ * Cách đạt khi ĐỦ: đạt chính ≥ 49, đạt đủ ≥ 18, sai ≤ 4 (bản chính); số ca đạt trong 4 ca đếm > của M5; đạt mọi ca
+ * bắt buộc (Co.op + Chorokwon cả bản dựng tay, Vinamilk A + B); bản ẩn: đạt chính ẩn ≥ M5-ẩn VÀ đạt đủ ẩn ≥ M5-ẩn
+ * (thiếu số bản ẩn → không đạt). Nhiều → ca đếm → đạt đủ → đạt chính → đơn giản hơn. Không có → M5.
  */
 export function chooseN(totals, real) {
-  const m5Real = realCount(real, "M5").dat;
+  const m5 = realCount(real, "M5");
+  const m5An = totals["M5-an"];
   const xet = METHOD_ORDER.filter((m) => totals[m]).map((m) => {
     const t = totals[m];
+    const an = totals[`${m}-an`];
     const r = realCount(real, m);
     const dieuKien = {
       datChinh: t.all >= GATE.all, datDu: t.du.all >= GATE.du, sai: t.sai.all <= GATE.saiMax,
-      caThat: r.dat > m5Real, coopChorokwon: r.batBuoc,
+      caThat: r.dat > m5.dat, batBuoc: r.batBuoc,
+      banAn: Boolean(an && m5An && an.all >= m5An.all && an.du.all >= m5An.du.all),
     };
-    return { cach: m, all: t.all, du: t.du.all, sai: t.sai.all, caThat: r.dat, dieuKien, dat: Object.values(dieuKien).every(Boolean) };
+    return {
+      cach: m, all: t.all, du: t.du.all, sai: t.sai.all, caThat: r.dat, caThat6: r.dat6,
+      an: an ? { all: an.all, du: an.du.all } : null, dieuKien, dat: Object.values(dieuKien).every(Boolean),
+    };
   });
   const ung = xet.filter((x) => x.dat);
+  const anM5 = m5An ? `${m5An.all} / ${m5An.du.all}` : "thiếu";
   if (!ung.length) {
-    return { chon: "M5", ungVien: [], xet, lyDo: `không cách nào đủ điều kiện (đạt chính ≥ ${GATE.all}, đạt đủ ≥ ${GATE.du}, sai ≤ ${GATE.saiMax}, ca thật > ${m5Real}, đạt mọi bản Co.op + Chorokwon); giữ M5, app không đổi` };
+    return { chon: "M5", ungVien: [], xet, lyDo: `không cách nào đủ điều kiện (đạt chính ≥ ${GATE.all}, đạt đủ ≥ ${GATE.du}, sai ≤ ${GATE.saiMax}, ca đếm > ${m5.dat}/4, đạt ${MUST_PASS.join(" + ")}, bản ẩn ≥ M5-ẩn ${anM5}); giữ M5, app không đổi` };
   }
   const best = [...ung].sort((a, b) => b.caThat - a.caThat || b.du - a.du || b.all - a.all
     || SIMPLE_ORDER.indexOf(a.cach) - SIMPLE_ORDER.indexOf(b.cach))[0];
   return {
     chon: best.cach, ungVien: ung.map((x) => x.cach), xet,
-    lyDo: `${best.cach}: ca thật ${best.caThat} (M5 ${m5Real}), đạt đủ ${best.du}, đạt chính ${best.all}, sai ${best.sai}`,
+    lyDo: `${best.cach}: ca đếm ${best.caThat}/4 (M5 ${m5.dat}/4), đạt đủ ${best.du}, đạt chính ${best.all}, sai ${best.sai}, ẩn ${best.an.all} / ${best.an.du} (M5-ẩn ${anM5})`,
   };
 }
 
@@ -188,13 +213,16 @@ export function changedCases(done, method) {
 // Cổng thoát mã 3 (L7)
 // ---------------------------------------------------------------------------
 
-/** sha256 5 file luật; đúng → null, thiếu file / lệch → câu lỗi. Tham số chỉ để test / --kiem. */
+/** sha256 6 file luật (gồm lệch luật 1); đúng → null, thiếu file / lệch → câu lỗi. Tham số chỉ để test / --kiem. */
 export function ruleProblem({
   ruleSha = RULE_SHA256, ks2Sha = KS2_RULE_SHA256, kctSha = KCT_RULE_SHA256, tgSha = TG_RULE_SHA256, lechSha = RULE_LECH_SHA256,
+  lech1Sha = LECH1_SHA256,
   ruleFile = RULE_FILE, ks2File = KS2_RULE_FILE, kctFile = KCT_RULE_FILE, tgFile = TG_RULE_FILE, lechFile = RULE_LECH_FILE,
+  lech1File = LECH1_FILE,
 } = {}) {
   const list = [
-    ["kwe-sua-3-luat.md", ruleFile, ruleSha], ["kwe-sua-2-luat.md", ks2File, ks2Sha], ["kwe-chu-to-luat.md", kctFile, kctSha],
+    ["kwe-sua-3-luat.md", ruleFile, ruleSha], ["kwe-sua-3-luat-lech-1.md", lech1File, lech1Sha],
+    ["kwe-sua-2-luat.md", ks2File, ks2Sha], ["kwe-chu-to-luat.md", kctFile, kctSha],
     ["tra-google-luat.md", tgFile, tgSha], ["tra-google-luat-lech-1.md", lechFile, lechSha],
   ];
   for (const [name, file, sha] of list) {
@@ -268,6 +296,12 @@ export function fakeReal(spec) {
 }
 const ALL6 = Object.keys(REAL_CASES);
 const M5_REAL = ["vifon", "chorokwon", "chorokwonPhone", "coop"];
+/** Thêm bản ẩn `${cách}-an` (mặc định = bản chính) cho mọi cách của tổng giả. */
+function withAn(totals, an = {}) {
+  const out = { ...totals };
+  for (const [m, t] of Object.entries(totals)) out[`${m}-an`] = an[m] ?? t;
+  return out;
+}
 
 export function kiem() {
   const fails = [];
@@ -284,33 +318,43 @@ export function kiem() {
   check(!judgeReal("coop", "COOP MADE").dat, "Co.op: MADE → trượt");
   check(!judgeReal("vifon", "VIFON a b c d e f g h").dat, "> 8 từ → trượt");
 
-  // 2. luật chọn L5 trên tổng giả
+  // 2. luật chọn (L5 đã thay bằng lệch luật 1) trên tổng giả
   const okT = fakeTotals(49, 18, 4);
-  const c0 = chooseN({ M5: okT, N1: fakeTotals(55, 25, 0) }, fakeReal({ M5: M5_REAL, N1: M5_REAL }));
-  check(c0.chon === "M5", `ca thật không hơn M5 → M5 (ra ${c0.chon})`);
-  const c1 = chooseN({ M5: okT, N1: fakeTotals(49, 18, 4) }, fakeReal({ M5: M5_REAL, N1: ["vifon", "chorokwon", "coop", "coopPhone", "vinamilk"] }));
+  const sel = (totals, real, an) => chooseN(withAn(totals, an), real);
+  const five = ["vifon", "chorokwon", "chorokwonPhone", "coop", "coopPhone"];
+  const c0 = sel({ M5: okT, N1: fakeTotals(55, 25, 0) }, fakeReal({ M5: M5_REAL, N1: M5_REAL }));
+  check(c0.chon === "M5", `ca đếm không hơn M5 → M5 (ra ${c0.chon})`);
+  const c1 = sel({ M5: okT, N1: fakeTotals(49, 18, 4) }, fakeReal({ M5: M5_REAL, N1: ["vifon", "chorokwon", "coop", "coopPhone", "vinamilk"] }));
   check(c1.chon === "M5", `trượt Chorokwon điện thoại → M5 (ra ${c1.chon})`);
-  const c2 = chooseN({ M5: okT, N3: fakeTotals(48, 18, 4) }, fakeReal({ M5: M5_REAL, N3: ALL6 }));
+  const c1b = sel({ M5: okT, N3: fakeTotals(60, 30, 0) }, fakeReal({ M5: M5_REAL, N3: five }));
+  check(c1b.chon === "M5", `N3 60 / 30 / 0 + Co.op điện thoại nhưng trượt Vinamilk → M5 (ra ${c1b.chon})`);
+  const c2 = sel({ M5: okT, N3: fakeTotals(48, 18, 4) }, fakeReal({ M5: M5_REAL, N3: ALL6 }));
   check(c2.chon === "M5", `đạt chính 48 → M5 (ra ${c2.chon})`);
-  const c3 = chooseN({ M5: okT, N3: fakeTotals(49, 17, 4) }, fakeReal({ M5: M5_REAL, N3: ALL6 }));
+  const c3 = sel({ M5: okT, N3: fakeTotals(49, 17, 4) }, fakeReal({ M5: M5_REAL, N3: ALL6 }));
   check(c3.chon === "M5", `đạt đủ 17 → M5 (ra ${c3.chon})`);
-  const c4 = chooseN({ M5: okT, N3: fakeTotals(49, 18, 5) }, fakeReal({ M5: M5_REAL, N3: ALL6 }));
+  const c4 = sel({ M5: okT, N3: fakeTotals(49, 18, 5) }, fakeReal({ M5: M5_REAL, N3: ALL6 }));
   check(c4.chon === "M5", `sai 5 → M5 (ra ${c4.chon})`);
-  const c5 = chooseN({ M5: okT, N5: fakeTotals(50, 18, 0), N6: fakeTotals(49, 18, 0), N3: fakeTotals(60, 30, 0) },
-    fakeReal({ M5: M5_REAL, N3: [...M5_REAL, "coopPhone"], N5: ALL6, N6: ALL6 }));
-  check(c5.chon === "N5", `ca thật hòa (6) → đạt đủ hòa → đạt chính cao hơn (ra ${c5.chon})`);
-  const c6 = chooseN({ M5: okT, N5: fakeTotals(49, 18, 0), N6: fakeTotals(49, 18, 0) }, fakeReal({ M5: M5_REAL, N5: ALL6, N6: ALL6 }));
+  const c4b = sel({ M5: okT, N6: fakeTotals(55, 25, 0) }, fakeReal({ M5: M5_REAL, N6: ALL6 }), { M5: fakeTotals(47, 16, 4), N6: fakeTotals(46, 20, 0) });
+  check(c4b.chon === "M5", `bản ẩn 46 < M5-ẩn 47 → M5 (ra ${c4b.chon})`);
+  const c4c = sel({ M5: okT, N6: fakeTotals(55, 25, 0) }, fakeReal({ M5: M5_REAL, N6: ALL6 }), { M5: fakeTotals(47, 16, 4), N6: fakeTotals(47, 16, 0) });
+  check(c4c.chon === "N6", `bản ẩn bằng M5-ẩn → N6 (ra ${c4c.chon})`);
+  check(chooseN({ M5: okT, N6: fakeTotals(55, 25, 0) }, fakeReal({ M5: M5_REAL, N6: ALL6 })).chon === "M5", "thiếu số bản ẩn → M5");
+  const c5 = sel({ M5: okT, N5: fakeTotals(50, 18, 0), N6: fakeTotals(49, 18, 0), N3: fakeTotals(60, 30, 0) },
+    fakeReal({ M5: M5_REAL, N3: five, N5: ALL6, N6: ALL6 }));
+  check(c5.chon === "N5", `ca đếm hòa (4) → đạt đủ hòa → đạt chính cao hơn (ra ${c5.chon})`);
+  const c6 = sel({ M5: okT, N5: fakeTotals(49, 18, 0), N6: fakeTotals(49, 18, 0) }, fakeReal({ M5: M5_REAL, N5: ALL6, N6: ALL6 }));
   check(c6.chon === "N6", `hòa hết → đơn giản hơn: N6 < N5 (ra ${c6.chon})`);
-  const c7 = chooseN({ M5: okT, N4: fakeTotals(49, 18, 0), N6: fakeTotals(49, 18, 0) }, fakeReal({ M5: M5_REAL, N4: ALL6, N6: ALL6 }));
+  const c7 = sel({ M5: okT, N4: fakeTotals(49, 18, 0), N6: fakeTotals(49, 18, 0) }, fakeReal({ M5: M5_REAL, N4: ALL6, N6: ALL6 }));
   check(c7.chon === "N6", `hòa hết → N6 < N4 (ra ${c7.chon})`);
-  const c8 = chooseN({ M5: okT, N3: fakeTotals(49, 19, 0), N6: fakeTotals(49, 18, 0) }, fakeReal({ M5: M5_REAL, N3: ALL6, N6: ALL6 }));
-  check(c8.chon === "N3", `hòa ca thật → đạt đủ cao hơn (ra ${c8.chon})`);
+  const c8 = sel({ M5: okT, N3: fakeTotals(49, 19, 0), N6: fakeTotals(49, 18, 0) }, fakeReal({ M5: M5_REAL, N3: ALL6, N6: ALL6 }));
+  check(c8.chon === "N3", `hòa ca đếm → đạt đủ cao hơn (ra ${c8.chon})`);
 
   // 3. cổng mã 3 bằng giá trị giả
   const noFile = path.join(HERE, "khong-co-file-luat-nay.md");
-  check(ruleProblem() === null, `sha256 5 file luật thật phải khớp: ${ruleProblem()}`);
-  for (const k of ["ruleSha", "ks2Sha", "kctSha", "tgSha", "lechSha"]) check(gateCode(ruleProblem({ [k]: "0".repeat(64) })) === 3, `${k} giả → mã 3`);
+  check(ruleProblem() === null, `sha256 6 file luật thật phải khớp: ${ruleProblem()}`);
+  for (const k of ["ruleSha", "lech1Sha", "ks2Sha", "kctSha", "tgSha", "lechSha"]) check(gateCode(ruleProblem({ [k]: "0".repeat(64) })) === 3, `${k} giả → mã 3`);
   check(gateCode(ruleProblem({ ks2File: noFile })) === 3, "thiếu file luật cũ → mã 3");
+  check(gateCode(ruleProblem({ lech1File: noFile })) === 3, "thiếu file lệch luật 1 → mã 3");
   check(fixtureProblem() === null, `sha256 6 fixture thật phải khớp: ${fixtureProblem()}`);
   check(gateCode(fixtureProblem({ ...FIXTURES, vinamilk: { ...FIXTURES.vinamilk, sha256: "0".repeat(64) } })) === 3, "fixture sha giả → mã 3");
   const now = { "A/1": { K2: "x", M5: "y" }, "B/1": { K2: "z", M5: "w" } };
@@ -343,14 +387,19 @@ export function kiem() {
       for (const [m, v] of Object.entries(q)) check(kw.normalize(v).split(" ").filter(Boolean).length <= QUERY_WORDS_MAX, `${name} ${s} ${m} > 8 từ`);
     }
   }
-  check(realCount(real, "M5").dat === 4, `M5 ca thật phải 4 / 6 (ra ${realCount(real, "M5").dat})`);
-  const tot = Object.fromEntries(ALL_METHODS.map((m) => [m, fakeTotals(49, 18, 4)]));
+  const m5r = realCount(real, "M5");
+  check(m5r.dat === 3 && m5r.dat6 === 4, `M5 ca thật phải 3 / 4 ca đếm, 4 / 6 ca (ra ${m5r.dat}, ${m5r.dat6})`);
+  check(JSON.stringify(real.vinamilk.cumHang) === JSON.stringify({ A: ["Vinamilk"], B: ["Vinamilk"] }), "cụm hãng N5 Vinamilk A / B");
+  const tot = withAn(Object.fromEntries(ALL_METHODS.map((m) => [m, fakeTotals(49, 18, 4)])));
   const pickFake = chooseN(tot, real);
 
-  console.log("Dữ liệu giả: chấm ca thật trên chuỗi mẫu, luật chọn L5, cổng mã 3; 6 fixture ca thật trên danh mục thật");
+  console.log("Dữ liệu giả: chấm ca thật trên chuỗi mẫu, luật chọn (lệch luật 1), cổng mã 3; 6 fixture ca thật trên danh mục thật");
+  for (const [name, c] of Object.entries(real)) {
+    console.log(`  cụm hãng N5 ${name.padEnd(15)} ${Object.entries(c.cumHang).map(([s, w]) => `${s === "-" ? "" : `${s}: `}${JSON.stringify(w)}`).join("  ")}`);
+  }
   for (const m of ALL_METHODS) {
     const r = realCount(real, m);
-    console.log(`  ${m.padEnd(3)} ca thật đạt ${r.dat}/6, đạt mọi bản Co.op + Chorokwon: ${r.batBuoc ? "có" : "không"}`);
+    console.log(`  ${m.padEnd(3)} ca đếm đạt ${r.dat}/4 (6 ca: ${r.dat6}/6), đạt mọi ca bắt buộc (Co.op + Chorokwon + Vinamilk): ${r.batBuoc ? "có" : "không"}`);
     for (const [name, c] of Object.entries(real)) {
       for (const [s, q] of Object.entries(c.truyVan)) {
         const j = c.cham[m].bo[s];
@@ -450,12 +499,18 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
   const { out, commit, products, labels, mLabels, hiddenProducts, ctx, hidden, cases, ocrSha256, oldTotals } = g;
 
   // từ đây: đã chạy cách mới trên ca thật (TÍNH là đã chạy --do); lỗi → ngoại lệ, mã 1
-  console.log("Cổng mã 3 đạt (5 file luật, worktree sạch, 6 fixture, Vinamilk trùng OCR, 18 nhãn số đo, sha256 60 file chữ OCR, geoRows = rowsOf, K2 + M5 49 / 18 / 4 + câu trùng); bắt đầu chạy N1–N6 trên 60 ca");
+  console.log("Cổng mã 3 đạt (6 file luật gồm lệch luật 1, worktree sạch, 6 fixture, Vinamilk trùng OCR, 18 nhãn số đo, sha256 60 file chữ OCR, geoRows = rowsOf, K2 + M5 49 / 18 / 4 + câu trùng); bắt đầu chạy N1–N6 trên 60 ca");
   const done = cases.map(({ code, set, items }) => {
     const truyVan = queriesOf(ctx.rIndex, products, items);
     for (const [m, q] of Object.entries(queriesOf(hidden.rIndex, hiddenProducts, items))) truyVan[`${m}-an`] = q;
     const cham = Object.fromEntries(Object.entries(truyVan).map(([m, v]) => [m, judgeFull(v, labels[code], mLabels[code])]));
-    return { code, set, truyVan, cham, nhanSoDo: mLabels[code] };
+    // lệch luật 1 L8: cụm hãng N5 (chính + ẩn), đúng hàm N5 dùng; chỉ báo
+    const geo = kw.geoRows(items);
+    const cumHang = {
+      chinh: kw.nBrandWords(t1, ctx.rIndex, geo, { products }),
+      an: kw.nBrandWords(t1, hidden.rIndex, geo, { products: hiddenProducts }),
+    };
+    return { code, set, truyVan, cham, nhanSoDo: mLabels[code], cumHang };
   });
   const methods = [...ALL_METHODS, ...ALL_METHODS.map((m) => `${m}-an`)];
   const totals = Object.fromEntries(methods.map((m) => [m, totalsFull(done, m)]));
@@ -469,7 +524,7 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
     const t = totals[m];
     const an = totals[`${m}-an`];
     const r = realCount(real, m);
-    console.log(`  ${m.padEnd(3)} chính ${t.all}/60 (A ${t.A}, B ${t.B})  đủ ${t.du.all}/${nNhan} (A ${t.du.A}, B ${t.du.B})  sai ${t.sai.all}  không nhãn có số ${t.khongNhanCoSo.all}  ẩn ${an.all} (đủ ${an.du.all})  ca thật ${r.dat}/6 (Co.op + Chorokwon: ${r.batBuoc ? "đạt" : "trượt"})`);
+    console.log(`  ${m.padEnd(3)} chính ${t.all}/60 (A ${t.A}, B ${t.B})  đủ ${t.du.all}/${nNhan} (A ${t.du.A}, B ${t.du.B})  sai ${t.sai.all}  không nhãn có số ${t.khongNhanCoSo.all}  ẩn ${an.all} (đủ ${an.du.all})  ca đếm ${r.dat}/4  6 ca ${r.dat6}/6  bắt buộc (Co.op + Chorokwon + Vinamilk): ${r.batBuoc ? "đạt" : "trượt"}`);
     for (const [name, c] of Object.entries(real)) {
       for (const [s, q] of Object.entries(c.truyVan)) {
         console.log(`      ${`${name}${s === "-" ? "" : ` ${s}`}`.padEnd(16)} ${c.cham[m].bo[s].dat ? "đạt " : "trượt"} ${JSON.stringify(q[m])}`);
@@ -480,6 +535,14 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
     console.log(`  ${m}: ${doi[m].length} ca đổi câu so với M5`);
     for (const d of doi[m]) console.log(`      ${d.set}/${d.code}: ${JSON.stringify(d.cu)} → ${JSON.stringify(d.moi)}`);
   }
+  // lệch luật 1 L8: cụm hãng N5 từng ca (chỉ báo)
+  console.log("  Cụm hãng N5 (chính | ẩn), ca thật:");
+  for (const [name, c] of Object.entries(real)) {
+    for (const [s, w] of Object.entries(c.cumHang)) console.log(`      ${`${name}${s === "-" ? "" : ` ${s}`}`.padEnd(16)} ${JSON.stringify(w)}`);
+  }
+  const coHang = done.filter((d) => d.cumHang.chinh.length);
+  console.log(`  Cụm hãng N5, 60 ca: ${coHang.length} ca có cụm (chính), ${done.filter((d) => d.cumHang.an.length).length} ca (ẩn)`);
+  for (const d of done) console.log(`      ${d.set}/${d.code}: ${JSON.stringify(d.cumHang.chinh)} | ${JSON.stringify(d.cumHang.an)}`);
   for (const x of pick.xet) console.log(`  xét ${x.cach}: ${JSON.stringify(x.dieuKien)}`);
   console.log(`Chọn: ${pick.chon} — ${pick.lyDo}`);
   fs.mkdirSync(OUT_DIR, { recursive: true });
@@ -488,6 +551,7 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
     commit,
     luat: {
       file: "test-ocr/chup-mat-do/kwe-sua-3-luat.md", sha256: RULE_SHA256,
+      lech1: { file: "test-ocr/chup-mat-do/kwe-sua-3-luat-lech-1.md", sha256: LECH1_SHA256 },
       cu: [{ file: "test-ocr/chup-mat-do/kwe-sua-2-luat.md", sha256: KS2_RULE_SHA256 },
         { file: "test-ocr/chup-mat-do/kwe-chu-to-luat.md", sha256: KCT_RULE_SHA256 },
         { file: "test-ocr/chup-mat-do/tra-google-luat.md", sha256: TG_RULE_SHA256 },
@@ -495,8 +559,8 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
     },
     danhMuc: products.length, banAn: hiddenProducts.length, caCoNhanSoDo: nNhan, chayLai: oldTotals,
     nhan: labels, nhanSoDo: mLabels, totals, caThat: real, doiCau: doi, chon: pick, ocrSha256,
-    cases: done.map(({ code, set, truyVan, cham, nhanSoDo }) => ({
-      code, set, nhanSoDo, truyVan,
+    cases: done.map(({ code, set, truyVan, cham, nhanSoDo, cumHang }) => ({
+      code, set, nhanSoDo, truyVan, cumHang,
       cham: Object.fromEntries(Object.entries(cham).map(([m, j]) => [m, { dat: j.dat, soDo: j.soDo, datDu: j.datDu, sai: j.sai }])),
     })),
   };

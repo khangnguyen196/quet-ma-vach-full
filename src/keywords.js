@@ -919,6 +919,18 @@ function brandWordsOf(t1, rIndex, cleaned, keys) {
 }
 
 /**
+ * N5: cụm hãng được bảo vệ (từ gốc, mỗi từ một phần tử) cho một ca: làm sạch như M5 (luật mảnh) rồi khớp khóa hãng của
+ * danh mục `products` (brandWordsOf). Không có danh mục / không có hàng → []. nMethods dùng chính hàm này cho N5; khung
+ * đo in kết quả để xét tay mức rò dữ liệu (lệch luật 1, L8).
+ *   nBrandWords(t1, rIndex, geoRows(items), { products })  → ["Select", "…"]  (≤ 4 từ)
+ */
+export function nBrandWords(t1, rIndex, rows, { products } = {}) {
+  if (!Array.isArray(rows) || !rows.length) return [];
+  if (rows.some((r) => !r || !Array.isArray(r.boxes))) throw new TypeError("nBrandWords cần hàng của geoRows (có khung)");
+  return brandWordsOf(t1, rIndex, cleanRows(rows, { fragments: true }), brandKeysOf(t1, products));
+}
+
+/**
  * Các cách N1–N6 cho một ca (luật kwe-sua-3 L4). rows = geoRows(khung OCR); opts.products = danh mục app đã tải (chỉ
  * N5 dùng; không có → N5 = N3). Nền M5: làm sạch có luật mảnh, mảnh logo theo khung ghép dọc, 3 dòng to nhất, số đo.
  * N1 = logo thấp (0,15 × hmax) + tỷ lệ chữ hoa ≥ 0,75; N2 = logo M5 tối đa 3 từ; N3 = N1 + N2; N4 = N3 + ưu tiên dòng
@@ -946,7 +958,7 @@ export function nMethods(t1, rIndex, rows, { products } = {}) {
     const big = bigLines(t1, rIndex, rest, 3).flatMap((l) => l.words);
     return buildAccentQuery([...brand, ...logoWords, ...big], measure);
   };
-  const brand = brandWordsOf(t1, rIndex, cleaned, brandKeysOf(t1, products));
+  const brand = nBrandWords(t1, rIndex, rows, { products });
   return {
     N1: run({ low: true }),
     N2: run({ limit: true }),
