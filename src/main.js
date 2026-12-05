@@ -1394,7 +1394,7 @@ result.addEventListener("click", onFrontClick);
 frontBox.addEventListener("click", onFrontClick);
 
 // ---- Tra Google (đợt ocr-kwe-gg vòng 2): ảnh mặt trước → máy chủ OCR → từ khóa → máy chủ /tra-google ----
-// Phần thuần ở src/tra-google.js (pickKeywords = cách KEYWORD_METHOD của src/tra-google.js (M5 từ đợt kwe-sua-2; trước là K2, đợt kwe-chu-to)), HTML ở render.js. Ở đây chỉ nối: cần đăng
+// Phần thuần ở src/tra-google.js (pickKeywords = cách KEYWORD_METHOD của src/tra-google.js (N6 từ đợt kwe-sua-3; trước M5 (kwe-sua-2), K2 (kwe-chu-to))), HTML ở render.js. Ở đây chỉ nối: cần đăng
 // nhập như "Chụp mặt trước" (token phiên hiện tại); T1 + danh mục nạp bằng loadFrontSearch (dùng chung, chỉ ở lượt chọn
 // ảnh đầu tiên được gửi). Không đụng luồng "Chụp mặt trước" / quét mã vạch. Đặt SAU handler chọn ảnh của "Chụp mặt
 // trước" và TRƯỚC updateFrontButton() / initAuth() (setAuth gọi updateGoogleView ngay khi initAuth chạy).

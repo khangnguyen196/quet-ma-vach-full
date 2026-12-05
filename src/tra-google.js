@@ -23,10 +23,15 @@ import { geoRows, kMethods, mMethods, nMethods, ocrText } from "./keywords.js";
  * Đo trên 60 ca: đạt chính 49/60, đạt đủ 18/36, số đo sai 4/36, bản ẩn 49 / 18 (đều bằng M5); 4 ca thật đếm 4/4 (M5
  * 3/4: mất Vinamilk). N5 (hãng danh mục đứng đầu) hòa mọi bậc, N6 thắng vì đơn giản hơn. Rủi ro còn lại: N6 nghĩ ra
  * từ chính ca Vinamilk (không phải bằng chứng độc lập); ngưỡng logo 0,15 không có căn cứ ngoài ca Co.op dựng tay; 29 / 60
- * ca đổi câu so với M5, có ca mất tên hãng ('NamDuong' 8936134361040 A / B) hoặc đưa từ không phải hãng lên đầu câu
- * ('RESEALABLE ZIPALOCK', 'BANHSNACK'); rủi ro luật mảnh của M5 giữ nguyên ("辣 Mì cay" → "cay").
- * Cách quay về M5: đổi KEYWORD_METHOD về "M5" (sửa kèm test hằng trong tests/tra-google.test.js, tests/kwe-sua-3.test.js)
- * hoặc git revert commit đổi hằng.
+ * ca đổi câu so với M5. N6 được hãng ở 2 ca, mất hãng ở 3 ca (theo cột thuong_hieu của test-ocr/truth.csv; 60 ca câu
+ * có hãng: M5 38 / 58, N6 37 / 58): được Vinamilk A / B 8934673300759; mất Nam Dương A / B 8936134361040 ('NamDuong')
+ * và CHIN-SU B 8936017367107 (do luật N2 tối đa 3 từ logo: cụm logo vượt bị bỏ nguyên cụm, khung trả về hàng nhưng
+ * không lọt 3 dòng to nhất; đúng chữ luật, PLAN.md kwe-sua-3 vòng 3). Ngoài cột thương hiệu: mất 'Quinasoy' A / B
+ * 8934614031322 (hãng Fami còn), mất 'NUOC TUONG' 8936134361040, mất hương vị 'Huong Nho' B 8936025773181; đưa từ không
+ * phải hãng lên đầu câu ('RESEALABLE ZIPALOCK', 'BANHSNACK'); rủi ro luật mảnh của M5 giữ nguyên ("辣 Mì cay" → "cay").
+ * Cách quay về M5: đổi KEYWORD_METHOD về "M5" (sửa kèm test hằng trong tests/tra-google.test.js + tests/kwe-sua-3.test.js)
+ * hoặc git revert c9ddf82 caae2c0 (revert một mình c9ddf82 làm test đỏ). Đã kiểm ở vòng 3 trên bản tách riêng: revert
+ * cả 2 → npm test 903 / 903, build sạch, bundle có "M5" và không có "N6"; chỉ revert c9ddf82 → 4 / 905 test đỏ.
  * Trước đó (đợt kwe-sua-2 vòng 2 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-2-luat.md L5, khung đo
  * kwe-sua-2-do.mjs --do 1 lần): M5 = K2 trên hàng đã bỏ chữ rác bao bì (CLOSE / OPEN, "made in + tên nước", chữ không
  * La-tinh, mảnh ≤ 3 chữ cái cạnh chữ không La-tinh) + mảnh logo ngắn viết hoa ở nửa trên ghép dọc đứng đầu câu. Đo trên
