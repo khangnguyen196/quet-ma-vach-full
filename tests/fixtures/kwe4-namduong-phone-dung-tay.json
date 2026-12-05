@@ -1,0 +1,199 @@
+{
+ "ghiChu": "DỰNG TAY (đợt kwe-sua-4 P0.2), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại thật; chỉ để kiểm hồi quy. Chữ chép đúng từng ký tự từ chữ OCR chủ dự án chép trên màn hình điện thoại (yêu cầu kwe-sua-4), mỗi dòng hiện = một hàng (rowLineInfo nối khung cùng hàng bằng dấu cách), theo thứ tự dòng của yêu cầu. Quy trình khung: mọi khung là hình chữ nhật thẳng, xếp từ trên xuống theo thứ tự dòng, khung các dòng trên dưới không chồng nhau (cách nhau ≥ 10 px), score 0,95; chiều cao nguyên chọn sao cho N6 HIỆN CÓ (src/keywords.js, đợt kwe-sua-3) ra ĐÚNG câu chủ dự án thấy trên điện thoại (neo vào câu ĐÃ THẤY, không vào câu mong muốn). Không có ảnh trong repo. Nước tương Nam Dương. Ràng buộc để N6 ra câu đã thấy: 'NUC TUONG' (h 36), 'DÂM' (h 75), 'DÃC' (h 75) là mảnh logo (chữ hoa, nửa trên, ≥ 0,15 × hmax 75) ghép thành MỘT cụm (hở dọc 10 px, cùng tâm ngang) 4 từ > 3 nên N2 bỏ qua nguyên cụm, khung trả về hàng; 3 dòng to nhất = 'DÂM' 75, 'DÃC' 75, 'SAT OSUNG X' 60; 'NamDuong' (h 36, tỷ lệ chữ hoa 0,25 nên không là logo) đứng ngoài 3 dòng → mất tên hãng, giống ca 8936134361040 của 60 ca (h tham khảo từ ca đó: hmax 75, NamDuong 36). 2 dòng cuối đặt thấp (y 700–770) để 'DÃC' nằm ở nửa trên (giữa khung toàn ảnh y 435). Mã đo 8936134361040 trong danh mục có brand 'Con Mèo Đen'; khóa 'namduong' của hang.json chỉ đến từ 1 sản phẩm kho phụ (8936221520190).",
+ "dungTay": true,
+ "chuDienThoai": [
+  "SINCE 1951",
+  "NamDuong",
+  "NUC TUONG",
+  "DÂM",
+  "DÃC",
+  "SAT OSUNG X",
+  "CON MÉG DEN Chinh hilu",
+  "500ml"
+ ],
+ "cauN6DienThoai": "DÂM DÃC SAT OSUNG 500ml",
+ "nhan": {
+  "thuong_hieu": "Nam Dương",
+  "ten": "Nước tương",
+  "khoi_luong": "500ml",
+  "nguon": "câu mong muốn của chủ dự án: bắt đầu bằng 'NamDuong' hoặc 'Nam Dương', có '500ml'"
+ },
+ "items": [
+  {
+   "text": "SINCE 1951",
+   "score": 0.95,
+   "poly": [
+    [
+     250,
+     100
+    ],
+    [
+     450,
+     100
+    ],
+    [
+     450,
+     130
+    ],
+    [
+     250,
+     130
+    ]
+   ]
+  },
+  {
+   "text": "NamDuong",
+   "score": 0.95,
+   "poly": [
+    [
+     230,
+     140
+    ],
+    [
+     470,
+     140
+    ],
+    [
+     470,
+     176
+    ],
+    [
+     230,
+     176
+    ]
+   ]
+  },
+  {
+   "text": "NUC TUONG",
+   "score": 0.95,
+   "poly": [
+    [
+     250,
+     186
+    ],
+    [
+     450,
+     186
+    ],
+    [
+     450,
+     222
+    ],
+    [
+     250,
+     222
+    ]
+   ]
+  },
+  {
+   "text": "DÂM",
+   "score": 0.95,
+   "poly": [
+    [
+     300,
+     232
+    ],
+    [
+     400,
+     232
+    ],
+    [
+     400,
+     307
+    ],
+    [
+     300,
+     307
+    ]
+   ]
+  },
+  {
+   "text": "DÃC",
+   "score": 0.95,
+   "poly": [
+    [
+     300,
+     317
+    ],
+    [
+     400,
+     317
+    ],
+    [
+     400,
+     392
+    ],
+    [
+     300,
+     392
+    ]
+   ]
+  },
+  {
+   "text": "SAT OSUNG X",
+   "score": 0.95,
+   "poly": [
+    [
+     220,
+     402
+    ],
+    [
+     480,
+     402
+    ],
+    [
+     480,
+     462
+    ],
+    [
+     220,
+     462
+    ]
+   ]
+  },
+  {
+   "text": "CON MÉG DEN Chinh hilu",
+   "score": 0.95,
+   "poly": [
+    [
+     150,
+     700
+    ],
+    [
+     550,
+     700
+    ],
+    [
+     550,
+     727
+    ],
+    [
+     150,
+     727
+    ]
+   ]
+  },
+  {
+   "text": "500ml",
+   "score": 0.95,
+   "poly": [
+    [
+     300,
+     740
+    ],
+    [
+     400,
+     740
+    ],
+    [
+     400,
+     770
+    ],
+    [
+     300,
+     770
+    ]
+   ]
+  }
+ ]
+}

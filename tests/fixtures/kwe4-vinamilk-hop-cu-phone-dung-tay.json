@@ -1,0 +1,153 @@
+{
+ "ghiChu": "DỰNG TAY (đợt kwe-sua-4 P0.2), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại thật; chỉ để kiểm hồi quy. Chữ chép đúng từng ký tự từ chữ OCR chủ dự án chép trên màn hình điện thoại (yêu cầu kwe-sua-4), mỗi dòng hiện = một hàng (rowLineInfo nối khung cùng hàng bằng dấu cách), theo thứ tự dòng của yêu cầu. Quy trình khung: mọi khung là hình chữ nhật thẳng, xếp từ trên xuống theo thứ tự dòng, khung các dòng trên dưới không chồng nhau (cách nhau ≥ 10 px), score 0,95; chiều cao nguyên chọn sao cho N6 HIỆN CÓ (src/keywords.js, đợt kwe-sua-3) ra ĐÚNG câu chủ dự án thấy trên điện thoại (neo vào câu ĐÃ THẤY, không vào câu mong muốn). Không có ảnh trong repo. Sữa tươi Vinamilk hộp cũ. 'VINAMILK' (h 60, chữ hoa, nửa trên) là mảnh logo; 3 dòng to nhất: 'Tuoi' 110 > 'Sña' 90 > 'Thé Tich Thuc KHÓNG' 50 ('the tich thuc' là cụm dừng của T1 nên chỉ còn 'KHÓNG'); 'Không Đung' (h 40) ngoài 3 dòng; '100%' không có từ dùng được.",
+ "dungTay": true,
+ "chuDienThoai": [
+  "VINAMILK",
+  "100%",
+  "Sña",
+  "Tuoi",
+  "Không Đung",
+  "Thé Tich Thuc KHÓNG"
+ ],
+ "cauN6DienThoai": "VINAMILK Tuoi Sña KHÓNG",
+ "nhan": {
+  "thuong_hieu": "Vinamilk",
+  "ten": "Sữa tươi",
+  "khoi_luong": "",
+  "nguon": "ca đang ĐẠT, phải giữ: hãng Vinamilk đứng đầu"
+ },
+ "items": [
+  {
+   "text": "VINAMILK",
+   "score": 0.95,
+   "poly": [
+    [
+     200,
+     100
+    ],
+    [
+     600,
+     100
+    ],
+    [
+     600,
+     160
+    ],
+    [
+     200,
+     160
+    ]
+   ]
+  },
+  {
+   "text": "100%",
+   "score": 0.95,
+   "poly": [
+    [
+     300,
+     170
+    ],
+    [
+     400,
+     170
+    ],
+    [
+     400,
+     210
+    ],
+    [
+     300,
+     210
+    ]
+   ]
+  },
+  {
+   "text": "Sña",
+   "score": 0.95,
+   "poly": [
+    [
+     250,
+     220
+    ],
+    [
+     550,
+     220
+    ],
+    [
+     550,
+     310
+    ],
+    [
+     250,
+     310
+    ]
+   ]
+  },
+  {
+   "text": "Tuoi",
+   "score": 0.95,
+   "poly": [
+    [
+     250,
+     320
+    ],
+    [
+     550,
+     320
+    ],
+    [
+     550,
+     430
+    ],
+    [
+     250,
+     430
+    ]
+   ]
+  },
+  {
+   "text": "Không Đung",
+   "score": 0.95,
+   "poly": [
+    [
+     200,
+     440
+    ],
+    [
+     600,
+     440
+    ],
+    [
+     600,
+     480
+    ],
+    [
+     200,
+     480
+    ]
+   ]
+  },
+  {
+   "text": "Thé Tich Thuc KHÓNG",
+   "score": 0.95,
+   "poly": [
+    [
+     150,
+     490
+    ],
+    [
+     650,
+     490
+    ],
+    [
+     650,
+     540
+    ],
+    [
+     150,
+     540
+    ]
+   ]
+  }
+ ]
+}

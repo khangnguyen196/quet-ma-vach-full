@@ -1,0 +1,174 @@
+{
+ "ghiChu": "DỰNG TAY (đợt kwe-sua-4 P0.2), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại thật; chỉ để kiểm hồi quy. Chữ chép đúng từng ký tự từ chữ OCR chủ dự án chép trên màn hình điện thoại (yêu cầu kwe-sua-4), mỗi dòng hiện = một hàng (rowLineInfo nối khung cùng hàng bằng dấu cách), theo thứ tự dòng của yêu cầu. Quy trình khung: mọi khung là hình chữ nhật thẳng, xếp từ trên xuống theo thứ tự dòng, khung các dòng trên dưới không chồng nhau (cách nhau ≥ 10 px), score 0,95; chiều cao nguyên chọn sao cho N6 HIỆN CÓ (src/keywords.js, đợt kwe-sua-3) ra ĐÚNG câu chủ dự án thấy trên điện thoại (neo vào câu ĐÃ THẤY, không vào câu mong muốn). Không có ảnh trong repo. Sữa tươi Vinamilk 1L. Dòng 'EST 100 % 1976' dựng thành 3 khung cùng hàng ('EST', '100 %', '1976'; chữ hiện vẫn là 'EST 100 % 1976'): N6 chỉ ra 'EST' ở đầu câu khi 'EST' là một khung riêng (mảnh logo 1 từ chữ hoa ở nửa trên); một khung 3 từ thì không là logo. 'SÜA TUOI' (h 120 = hmax) cũng là mảnh logo; EST (1 từ) + SÜA TUOI (2 từ) = 3 từ ≤ 3. 3 dòng to nhất còn lại: 'Vinamilk' 80 > 'IT DUONG…' 60 > 'SUA TUO1 TIÉT TRUNG' 50 (SUA trùng, TUO1 / 1lit có số nên bỏ). Dấu '\\' trong dòng cuối chép đúng chữ của yêu cầu (có thể là ký tự thoát khi chép), không ảnh hưởng từ.",
+ "dungTay": true,
+ "chuDienThoai": [
+  "Vinamilk",
+  "EST 100 % 1976",
+  "SÜA TUOI",
+  "SUA TUO1 TIÉT TRUNG",
+  "IT DUONG\\\" 1lit"
+ ],
+ "cauN6DienThoai": "EST SÜA TUOI Vinamilk DUONG TIÉT TRUNG 1l",
+ "nhan": {
+  "thuong_hieu": "Vinamilk",
+  "ten": "Sữa tươi tiệt trùng ít đường",
+  "khoi_luong": "1 lít",
+  "nguon": "câu mong muốn của chủ dự án: hãng Vinamilk đứng đầu, bỏ 'EST' (ca đang ĐẠT, phải giữ)"
+ },
+ "items": [
+  {
+   "text": "Vinamilk",
+   "score": 0.95,
+   "poly": [
+    [
+     200,
+     100
+    ],
+    [
+     600,
+     100
+    ],
+    [
+     600,
+     180
+    ],
+    [
+     200,
+     180
+    ]
+   ]
+  },
+  {
+   "text": "EST",
+   "score": 0.95,
+   "poly": [
+    [
+     100,
+     190
+    ],
+    [
+     170,
+     190
+    ],
+    [
+     170,
+     230
+    ],
+    [
+     100,
+     230
+    ]
+   ]
+  },
+  {
+   "text": "100 %",
+   "score": 0.95,
+   "poly": [
+    [
+     200,
+     190
+    ],
+    [
+     300,
+     190
+    ],
+    [
+     300,
+     230
+    ],
+    [
+     200,
+     230
+    ]
+   ]
+  },
+  {
+   "text": "1976",
+   "score": 0.95,
+   "poly": [
+    [
+     330,
+     190
+    ],
+    [
+     430,
+     190
+    ],
+    [
+     430,
+     230
+    ],
+    [
+     330,
+     230
+    ]
+   ]
+  },
+  {
+   "text": "SÜA TUOI",
+   "score": 0.95,
+   "poly": [
+    [
+     150,
+     240
+    ],
+    [
+     650,
+     240
+    ],
+    [
+     650,
+     360
+    ],
+    [
+     150,
+     360
+    ]
+   ]
+  },
+  {
+   "text": "SUA TUO1 TIÉT TRUNG",
+   "score": 0.95,
+   "poly": [
+    [
+     150,
+     380
+    ],
+    [
+     650,
+     380
+    ],
+    [
+     650,
+     430
+    ],
+    [
+     150,
+     430
+    ]
+   ]
+  },
+  {
+   "text": "IT DUONG\\\" 1lit",
+   "score": 0.95,
+   "poly": [
+    [
+     150,
+     450
+    ],
+    [
+     650,
+     450
+    ],
+    [
+     650,
+     510
+    ],
+    [
+     150,
+     510
+    ]
+   ]
+  }
+ ]
+}
