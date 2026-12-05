@@ -1616,3 +1616,21 @@ Trạng thái: giai đoạn 1 đã lên https://khangnguyen196.github.io/quet-ma
     - 'không chạy thử N* trước luật' chỉ dựa trên lời khai;
     - có cách thắng thì được sửa src/tra-google.js (+ main.js 1 lời gọi nếu N5).
   - 05/12/2026 vòng 2: commit lệch luật d6d07c0 → test đỏ ccdaf32 (khung đo 8 / 23 đỏ, tests/kwe-sua-3.test.js 4 / 39 đỏ trên code cũ) → code dae9f44 (`nBrandWords` thêm trong phần N* của src/keywords.js, N5 gọi chính hàm này, câu N1–N6 không đổi; khung đo đếm 4 ca, Vinamilk bắt buộc, bản ẩn, cổng mã 3 cho file lệch luật, in cụm hãng N5); tests/kwe-sua-3.test.js cấm thêm 25 hãng của 30 mã đo (cột thuong_hieu của test-ocr/truth.csv, chỉ đọc, ≥ 4 chữ cái, so nguyên cụm từ) trong phần N*: 0 báo nhầm; sửa ghi chú nguyên nhân Vinamilk ở CLAUDE.md + PLAN.md (dòng kwe-sua-2 vòng 3).
+  - 05/12/2026 vòng 2: --do 1 lần (0 lần dừng ở cổng mã 3; mã 0; commit f9456b1fa5c3fbe0e5e9b9bff2400d5703b4a938), file kết quả `D:\tmp\kwe-sua-3\ket-qua\kwe-sua-3-do.json` sha256 5357c86455c953857e267ccc75dff0209e82f3bbb748447bdef16c078d274762; K2 + M5 chạy lại 49 / 18 / 4, câu trùng đợt kwe-sua-2. Bảng (ca đếm = 4 ca của lệch luật 1; 6 ca chỉ báo):
+
+    | Cách | Đạt chính /60 (A / B) | Đạt đủ /36 (A / B) | Số đo sai | Không nhãn mà có số | Bản ẩn: chính / đủ | Ca đếm /4 | 6 ca | Bắt buộc | Ca 60 đổi câu so với M5 |
+    |---|---|---|---|---|---|---|---|---|---|
+    | K2 | 49 (25 / 24) | 18 (9 / 9) | 4 | 3 | 49 / 18 | 3 | 3 | trượt | – |
+    | M5 (app cũ) | 49 (24 / 25) | 18 (8 / 10) | 4 | 3 | 49 / 18 | 3 | 4 | trượt | – |
+    | N1 | 47 (23 / 24) | 16 (7 / 9) | 4 | 3 | 47 / 16 | 3 | 5 | trượt | 18 |
+    | N2 | 48 (24 / 24) | 17 (8 / 9) | 4 | 3 | 48 / 17 | 3 | 4 | trượt | 7 |
+    | N3 | 48 (24 / 24) | 17 (8 / 9) | 4 | 3 | 48 / 17 | 3 | 5 | trượt | 24 |
+    | N4 | 48 (24 / 24) | 17 (8 / 9) | 4 | 3 | 48 / 17 | 3 | 5 | trượt | 24 |
+    | N5 | 49 (25 / 24) | 18 (9 / 9) | 4 | 3 | 49 / 18 | 4 | 6 | đạt | 39 |
+    | N6 (CHỌN) | 49 (25 / 24) | 18 (9 / 9) | 4 | 3 | 49 / 18 | 4 | 6 | đạt | 29 |
+
+    - Câu ca thật của N6: Vifon 'VIFON Shiitake Mushroom Cháo Đông Cô Instant 70g'; Chorokwon (máy + dựng tay) 'CHO LOC WON TEA'; Co.op máy 'COOP Select Mui Bin Tinh IODIZES REFINED SEA'; Co.op dựng tay 'COOP Select Mui Bin Tinh Sãy IODIZES REFINED'; Vinamilk A và B 'SUSU Vinamilk Viet Quát Chuói Tao Bao 80ml' (M5: A 'SUSU HUONG VIÉT QUÁT CHUOI SUÚA CHUA 80ml', B '… SÚA CHUA 80ml').
+    - N6 đổi câu 29 / 60 ca so với M5 (đạt chính / đạt đủ tổng bằng M5 nhưng đổi chỗ 2 ca: được A/8934673300759 (Vinamilk), MẤT B/8936134361040 (mất 'NamDuong'); N5 đổi chỗ đúng 2 ca này); đáng chú ý: 8936134361040 A / B mất 'NamDuong' ('NUOC TUONG DÂM DÃC OSUNG SAT NamDuong 500ml' → 'DÂM DÃC OSUNG SAT 500ml'), 8934803043891 thêm 'RESEALABLE ZIPALOCK' đầu câu, 8936036029819 thêm 'BANHSNACK', 8936025773181 B được 'BETA GLUCAN' mất 'Huong Nho'.
+    - Cụm hãng N5 (L8, chỉ báo): 44 / 60 ca có cụm (bản ẩn 42; bản ẩn mất 'MILO' ở 8934804025766 và 'CON MÊO DEN' ở 8936134361040); ca thật: Vifon ['VIFON'], Chorokwon [], Co.op ['Select', 'COOP'], Vinamilk A / B ['Vinamilk']; cụm không phải hãng của sản phẩm: 'GREEN' (8934614031322, 8936016140060), 'VIÊT NAM' (8936025773181), 'cana' (8934588022111), 'KORENO paldo IT'S' (8936028641487), 'CON MÊO DEN' (8936134361040), 'VINAMILK' trên Mộc Châu 8936012061321, 'Select' trên Co.op.
+    - Chọn: N6 (N5 hòa mọi bậc: ca đếm 4, đạt đủ 18, đạt chính 49; N6 thắng vì đơn giản hơn N6 < N5); N1–N4 trượt (60 ca tụt, Vinamilk trượt). App đổi: `KEYWORD_METHOD` = "N6" (c9ddf82; `pickKeywords` thêm tham số 5 `{ products }`, main.js không đổi vì N6 không cần danh mục). Lưu ý (L6 lệch luật 1): N6 nghĩ ra từ chính ca Vinamilk (nằm cả trong 60 ca), không phải bằng chứng độc lập; bằng chứng chính là 60 ca chính + ẩn không tụt. Cách quay về M5: đổi KEYWORD_METHOD về "M5" (kèm test hằng ở tests/tra-google.test.js + tests/kwe-sua-3.test.js) hoặc git revert c9ddf82.
+    - Test: `npm test` 900 → 905 (tests/tra-google.test.js + tests/kwe-sua-3.test.js đỏ 4 / 105 trên M5 → xanh; đổi chuỗi mong đợi: hằng 'M5' → 'N6' ở 2 file); `test-ocr/chup-mat-do` 470 → 476 (khung đo đỏ 8 / 23 trước code → xanh); `npm run build` sạch (bundle index-Ldd5bgEq.js có "N6"); `--kiem` mã 0.
