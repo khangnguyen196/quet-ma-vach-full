@@ -970,3 +970,191 @@ export function nMethods(t1, rIndex, rows, { products } = {}) {
   };
 }
 // ==== kwe-sua-3: các cách N* (hết) ====
+
+// ==== kwe-sua-4: các cách N7* (bắt đầu) ====
+// Đợt kwe-sua-4 (đợt CUỐI chỉnh bộ rút từ khóa): N6 + DANH SÁCH TÊN HÃNG. Luật chốt trước:
+// test-ocr/chup-mat-do/kwe-sua-4-luat.md (commit e742bfd, mục (iii)), khung đo test-ocr/chup-mat-do/kwe-sua-4-do.mjs.
+// Danh sách hãng = mảng `keys` của public/chup-mat-do/hang.json (sinh bằng test-ocr/chup-mat-do/xuat-hang.mjs), truyền vào
+// làm tham số `brandKeys` (hàm thuần, không đọc file). KHÔNG đổi E* / K* / M* / N1–N6 ở trên; app vẫn dùng N6.
+// Không ghi cứng tên hãng / sản phẩm ở phần này (tests/kwe-sua-4.test.js đọc nguồn kiểm).
+//
+// Ví dụ (chữ giả, khóa giả):
+//   n7Methods(t1, rIndex, geoRows(items), { brandKeys: ["acmefoods"] })  → { N7, N7a, N7b }  (mỗi cách một câu, ≤ 8 từ)
+//   hàng "sản xuất bởi Acme Foods" → cụm hãng ["Acme", "Foods"] đứng đầu câu; hàng "EST 1976" bị bỏ.
+
+/** (a) cụm hãng dài tối đa chừng này từ liền nhau trong cùng hàng. */
+export const N7_CLUSTER_WORDS_MAX = 3;
+/** (a) N7 / N7a: số cụm hãng tối đa đứng đầu câu (N7b: 1). */
+export const N7_HANG_MAX = 2;
+/** (a) số từ hãng tối đa (đếm như buildAccentQuery). */
+export const N7_HANG_WORDS_MAX = 4;
+/** (b) từ rác năm thành lập (so normalize(từ), từ đứng riêng). */
+export const N7_JUNK_MARKERS = Object.freeze(["since", "est", "estd"]);
+/** (b) số năm (đúng 4 chữ số) bị bỏ khi cùng hàng có từ rác ở trên. */
+export const N7_YEAR_MIN = 1800;
+export const N7_YEAR_MAX = 2099;
+const N7_MARKER_SET = new Set(N7_JUNK_MARKERS);
+
+/** Từ → khóa so hãng: normalize rồi bỏ mọi dấu cách (như brandKey của xuat-hang.mjs). */
+const squashWord = (w) => normalize(w).replace(/ /g, "");
+const isFoundingYear = (w) => /^\d{4}$/.test(w) && Number(w) >= N7_YEAR_MIN && Number(w) <= N7_YEAR_MAX;
+
+/** Hàng sau khi đổi khung: boxes còn lại (≥ 1) → hàng dựng lại, GIỮ h cũ; không còn khung → null. */
+function rebuildKeepH(row, boxes) {
+  return boxes.length ? { ...makeRow(boxes), h: row.h } : null;
+}
+
+/**
+ * (b) Bỏ từ rác năm thành lập: mọi từ (WORD_RE của từng khung) có normalize ∈ N7_JUNK_MARKERS; hàng có từ đó thì bỏ thêm
+ * số năm 1800–2099 (đúng 4 chữ số) trong cùng hàng. Khung dựng lại từ từ còn lại, khung / hàng rỗng bị bỏ, hàng còn khung
+ * giữ h cũ; hàng không đổi giữ nguyên đối tượng.
+ */
+function dropFoundingJunk(rows) {
+  const out = [];
+  for (const row of rows) {
+    const words = row.boxes.map((b) => [...String(b.text).matchAll(WORD_RE)].map((m) => m[0]));
+    const marker = words.some((ws) => ws.some((w) => N7_MARKER_SET.has(normalize(w))));
+    let changed = false;
+    const boxes = [];
+    row.boxes.forEach((b, bi) => {
+      const kept = words[bi].filter((w) => !N7_MARKER_SET.has(normalize(w)) && !(marker && isFoundingYear(w)));
+      if (kept.length !== words[bi].length) changed = true;
+      if (kept.length) boxes.push(kept.length === words[bi].length ? b : { ...b, text: kept.join(" ") });
+    });
+    if (!changed) { out.push(row); continue; }
+    const r = rebuildKeepH(row, boxes);
+    if (r) out.push(r);
+  }
+  return out;
+}
+
+/**
+ * (a) Mọi cụm hãng trên các hàng (thứ tự đọc: hàng trên xuống, trong hàng trái sang phải): tại vị trí i của danh sách từ
+ * (khung theo minX, từ rawWords của khung, bỏ từ có khóa rỗng), thử 3, 2, 1 từ; ghép khóa các từ liền nhau BẰNG nguyên
+ * một khóa của keySet → cụm, nhảy qua; không → i + 1. → [{ ri, key, words: [{ w, bi, wi }] }].
+ */
+function brandClusters(t1, rIndex, rows, keySet) {
+  const found = [];
+  rows.forEach((row, ri) => {
+    const words = [];
+    row.boxes.forEach((b, bi) => {
+      rawWords(t1, rIndex, b.text).forEach((t, wi) => {
+        const sq = squashWord(t.w);
+        if (sq) words.push({ w: t.w, sq, bi, wi });
+      });
+    });
+    for (let i = 0; i < words.length;) {
+      let k = 0;
+      for (let n = Math.min(N7_CLUSTER_WORDS_MAX, words.length - i); n >= 1 && !k; n--) {
+        if (keySet.has(words.slice(i, i + n).map((x) => x.sq).join(""))) k = n;
+      }
+      if (!k) { i++; continue; }
+      const ws = words.slice(i, i + k);
+      found.push({ ri, key: ws.map((x) => x.sq).join(""), words: ws });
+      i += k;
+    }
+  });
+  return found;
+}
+
+/** (a) Chọn cụm theo thứ tự đọc: bỏ khóa đã chọn; lấy khi số cụm < maxClusters và tổng từ ≤ N7_HANG_WORDS_MAX. */
+function pickBrandClusters(found, maxClusters) {
+  const chosen = [];
+  const keys = new Set();
+  let used = 0;
+  for (const c of found) {
+    if (chosen.length >= maxClusters) break;
+    if (keys.has(c.key)) continue;
+    const n = countWords(c.words.map((x) => x.w));
+    if (used + n > N7_HANG_WORDS_MAX) continue;
+    chosen.push(c);
+    keys.add(c.key);
+    used += n;
+  }
+  return chosen;
+}
+
+/** (a) Bỏ khỏi hàng mọi cụm (mọi chỗ) có khóa trong `keys`; khung dựng lại từ từ rawWords còn lại; giữ h cũ. */
+function removeBrandClusters(t1, rIndex, rows, found, keys) {
+  const drop = new Map();
+  for (const c of found) {
+    if (!keys.has(c.key)) continue;
+    if (!drop.has(c.ri)) drop.set(c.ri, new Set());
+    for (const x of c.words) drop.get(c.ri).add(`${x.bi}:${x.wi}`);
+  }
+  const out = [];
+  rows.forEach((row, ri) => {
+    const d = drop.get(ri);
+    if (!d) { out.push(row); return; }
+    const boxes = [];
+    row.boxes.forEach((b, bi) => {
+      const toks = rawWords(t1, rIndex, b.text);
+      const kept = toks.filter((_, wi) => !d.has(`${bi}:${wi}`)).map((t) => t.w);
+      if (kept.length === toks.length) boxes.push(b);
+      else if (kept.length) boxes.push({ ...b, text: kept.join(" ") });
+    });
+    const r = rebuildKeepH(row, boxes);
+    if (r) out.push(r);
+  });
+  return out;
+}
+
+/** Danh sách khóa dùng được: mảng chuỗi khác rỗng → Set; không thì null (N7* = N6). */
+function brandKeySet(brandKeys) {
+  if (!Array.isArray(brandKeys)) return null;
+  const s = new Set(brandKeys.filter((k) => typeof k === "string" && k));
+  return s.size ? s : null;
+}
+
+/**
+ * Cụm hãng N7 của một ca (từ gốc, mỗi từ một phần tử): làm sạch như N6, bỏ từ rác năm thành lập (b), tìm và chọn cụm (a)
+ * với tối đa `maxClusters` cụm. Không có danh sách hãng / không có hàng → []. Khung đo in kết quả để xét tay.
+ *   n7BrandWords(t1, rIndex, geoRows(items), { brandKeys })  → ["Acme", "Foods"]
+ */
+export function n7BrandWords(t1, rIndex, rows, { brandKeys, maxClusters = N7_HANG_MAX } = {}) {
+  const keySet = brandKeySet(brandKeys);
+  if (!keySet || !Array.isArray(rows) || !rows.length) return [];
+  if (rows.some((r) => !r || !Array.isArray(r.boxes))) throw new TypeError("n7BrandWords cần hàng của geoRows (có khung)");
+  const cleaned = dropFoundingJunk(cleanRows(rows, { fragments: true }));
+  return pickBrandClusters(brandClusters(t1, rIndex, cleaned, keySet), maxClusters).flatMap((c) => c.words.map((x) => x.w));
+}
+
+/**
+ * Các cách N7 / N7a / N7b cho một ca (luật kwe-sua-4 (iii)). rows = geoRows(khung OCR); opts.brandKeys = khóa hãng của
+ * hang.json (không có / rỗng → cả 3 = N6). N7 = N6 + (b) bỏ rác năm thành lập + (a) tối đa 2 cụm hãng (≤ 4 từ) đứng đầu,
+ * bỏ khỏi hàng + logo / 3 dòng to nhất như N6 (frame tính sau (b), trước khi bỏ cụm hãng) + (c) ưu tiên dòng tiếng Anh
+ * (preferEnglish của M4) + (d) ≤ 8 từ, số đo cuối. N7a = N7 không có (c); N7b = N7 với 1 cụm hãng.
+ */
+export function n7Methods(t1, rIndex, rows, { brandKeys } = {}) {
+  const empty = { N7: "", N7a: "", N7b: "" };
+  if (!Array.isArray(rows) || !rows.length) return empty;
+  if (rows.some((r) => !r || !Array.isArray(r.boxes))) throw new TypeError("n7Methods cần hàng của geoRows (có khung)");
+  const keySet = brandKeySet(brandKeys);
+  if (!keySet) {
+    const n6 = nMethods(t1, rIndex, rows).N6;
+    return { N7: n6, N7a: n6, N7b: n6 };
+  }
+  const measure = pickMeasure(rows);
+  const cleanedB = dropFoundingJunk(cleanRows(rows, { fragments: true }));
+  const frame = frameOf(cleanedB);
+  const found = brandClusters(t1, rIndex, cleanedB, keySet);
+  const wordsOf = (text) => rawWords(t1, rIndex, text).map((t) => t.w);
+  const run = ({ maxClusters, english }) => {
+    const chosen = pickBrandClusters(found, maxClusters);
+    const brand = chosen.flatMap((c) => c.words.map((x) => x.w));
+    const cleanedC = removeBrandClusters(t1, rIndex, cleanedB, found, new Set(chosen.map((c) => c.key)));
+    const pieces = frame ? cleanedC.flatMap((r) => r.boxes.filter((b) => isLogoPieceLow(t1, rIndex, b, frame))) : [];
+    const clusters = limitClusters(t1, rIndex, clusterPieces(pieces));
+    const logoWords = clusters.flatMap((c) => c.flatMap((p) => wordsOf(p.text)));
+    let rest = withoutBoxesKeepH(cleanedC, new Set(clusters.flat()));
+    if (english) rest = preferEnglish(t1, rIndex, rest);
+    const big = bigLines(t1, rIndex, rest, 3).flatMap((l) => l.words);
+    return buildAccentQuery([...brand, ...logoWords, ...big], measure);
+  };
+  return {
+    N7: run({ maxClusters: N7_HANG_MAX, english: true }),
+    N7a: run({ maxClusters: N7_HANG_MAX, english: false }),
+    N7b: run({ maxClusters: 1, english: true }),
+  };
+}
+// ==== kwe-sua-4: các cách N7* (hết) ====

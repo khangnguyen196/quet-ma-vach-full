@@ -90,11 +90,16 @@ export function buildHang(catalog, extra) {
     perSource[name] = { sanPham: list.length, mucHang: entries.length, khoa: keys.size };
   }
   // luật 6 / 7: tên của sản phẩm thuộc hãng khác
-  const docs = [...catalog, ...extra].map((p) => ({
-    words: new Set(normalize(p?.name).split(" ").filter(Boolean)),
-    own: new Set(catalogBrands([p]).map(brandKey)),
-  }));
-  const dfOther = (k) => docs.reduce((n, d) => n + (d.words.has(k) && !d.own.has(k) ? 1 : 0), 0);
+  // số sản phẩm có từ w (đứng riêng) trong tên mà brand của sản phẩm đó không có khóa w; đếm một lượt
+  const docs = [...catalog, ...extra];
+  const otherCount = new Map();
+  for (const p of docs) {
+    const own = new Set(catalogBrands([p]).map(brandKey));
+    for (const w of new Set(normalize(p?.name).split(" ").filter(Boolean))) {
+      if (!own.has(w)) otherCount.set(w, (otherCount.get(w) || 0) + 1);
+    }
+  }
+  const dfOther = (k) => otherCount.get(k) || 0;
   const status = new Map();
   const removed = { ngan: 0, motTuNgan: 0, tuDung: 0, khongPhaiHang: 0, tenNuoc: 0, tuChung: 0, amTietChung: 0 };
   for (const [k, { oneWord }] of info) {
