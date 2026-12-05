@@ -1,31 +1,34 @@
-// Đợt kwe-sua-4 (P0.1): sinh DANH SÁCH TÊN HÃNG public/chup-mat-do/hang.json cho bộ rút từ khóa "Tra Google" (cách N7*).
+// Đợt kwe-sua-4 (P0.1, sửa ở LỆCH LUẬT 1 vòng 2): sinh DANH SÁCH TÊN HÃNG public/chup-mat-do/hang.json cho bộ rút từ khóa
+// "Tra Google" (cách N7*).
 //
 //   node test-ocr/chup-mat-do/xuat-hang.mjs           ghi public/chup-mat-do/hang.json, in số khóa / cỡ / sha256
 //   node test-ocr/chup-mat-do/xuat-hang.mjs --kiem    không ghi file: in số khóa / cỡ / sha256 của bản sẽ ghi
 //
 // Nguồn: trường brand của danh mục app (public/chup-mat-do/danh-muc-vn.json, 1.452 sp) + kho phụ 893
 // (public/chup-mat-do/kho-phu-893.json, 5.478 sp); KHÔNG sửa 2 file đó, không mạng. Dữ liệu Open Food Facts (ODbL 1.0).
-// Không ghi cứng tên hãng nào: mọi khóa lấy từ dữ liệu đọc vào; các danh sách trong file này là từ dừng / tên nước.
-// Ngày cố định HANG_DATE để chạy lại trùng từng byte.
+// Không ghi cứng tên hãng nào: mọi khóa lấy từ dữ liệu đọc vào; các danh sách trong file này là từ dừng / chữ in bao bì /
+// tên nước / tên thành phố / từ tiếng Anh thường. Ngày cố định HANG_DATE để chạy lại trùng từng byte.
 //
 // Chuẩn hóa khóa (brandKey): normalize của src/keywords.js (NFD bỏ dấu, đ → d, chữ thường, mọi ký tự không phải a-z 0-9
 // thành dấu cách) rồi BỎ mọi dấu cách: 'Nam Dương' = 'NamDuong' = 'namduong', 'Co.op' = 'coop'. Trường brand tách theo
 // dấu phẩy (catalogBrands của src/keywords.js tách theo "," và ";"; 2 file không có ";").
 //
-// Lọc (theo thứ tự, khóa bị luật đầu tiên nó trượt; mọi ngưỡng là hằng bên dưới, ghi cả trong meta):
-//   1. ngan       : khóa < KEY_MIN_CHARS (3) ký tự.
-//   2. motTuNgan  : khóa MỘT TỪ (có ít nhất một mục hãng sinh ra nó mà normalize chỉ 1 từ) có < ONE_WORD_MIN_LETTERS (4)
-//                   chữ cái a-z.
-//   3. tuDung     : khóa trùng một từ của STOP_WORDS (T1), JUNK_EXTRA, LOGO_STOP, PKG_JUNK_WORDS (src/keywords.js), như N5.
-//   4. khongPhaiHang: khóa trùng NOT_BRAND (chữ loại hình công ty 'tnhh', 'cong ty', 'cong'…; giá trị rỗng 'null',
-//                   'no brand'…): không phải tên hãng, hay gặp trên bao bì ("CÔNG TY TNHH …").
-//   5. tenNuoc    : khóa trùng một tên nước của COUNTRY_NAMES (đã bỏ dấu cách).
-//   6. tuChung    : khóa một từ xuất hiện như TỪ ĐỨNG RIÊNG trong tên (trường name, normalize) của ≥ COMMON_DF_MIN (0,3 %)
-//                   số sản phẩm của 2 danh mục mà trường brand của sản phẩm đó KHÔNG có khóa này ("tên của hãng khác").
-//                   Lý do không đếm trên chữ tìm (text) của danh mục: text chứa cả trường brand nên hãng thật luôn hay gặp
-//                   (vinamilk 3,93 % ≥ banh 3,86 % trên 1.452 sp: không ngưỡng nào tách được).
-//   7. amTietChung: khóa một từ là MỘT âm tiết tiếng Việt (isVietSyllable của src/off-search.js) VÀ là từ đứng riêng trong
-//                   tên của ≥ SYLLABLE_DF_MIN (1) sản phẩm có brand không chứa khóa (từ thường bỏ dấu như 'kinh', 'mien').
+// Lọc (theo thứ tự, khóa bị luật đầu tiên nó trượt; mọi ngưỡng là hằng bên dưới, ghi cả trong meta). Luật gốc
+// kwe-sua-4-luat.md (e742bfd); luật 2', 4', 5', 6', 7', 8 theo kwe-sua-4-luat-lech-1.md:
+//   1.  ngan        : khóa < KEY_MIN_CHARS (3) ký tự.
+//   2'. itChuCai    : MỌI khóa có < MIN_LETTERS (4) chữ cái a-z (luật gốc chỉ xét khóa một từ: "IT'S" → 'its' lọt).
+//   3.  tuDung      : khóa trùng một từ của STOP_WORDS (T1), JUNK_EXTRA, LOGO_STOP, PKG_JUNK_WORDS (src/keywords.js).
+//   4'. khongPhaiHang: khóa trùng NOT_BRAND (chữ loại hình công ty, giá trị rỗng, chữ in bao bì / chứng nhận, giá trị
+//                    "không có hãng").
+//   5'. tenNuoc     : khóa trùng COUNTRY_NAMES (tên nước + tên thành phố hay in ở dòng địa chỉ).
+//   6'. tuChung     : khóa BẰNG squash của 1–4 từ LIỀN NHAU trong normalize(name) của ≥ COMMON_DF_MIN (0,3 %) số sản phẩm
+//                    của 2 danh mục (≥ 21 / 6.930), chỉ đếm sản phẩm có brand KHÁC RỖNG mà không mục brand nào của sản
+//                    phẩm đó có squash CHỨA khóa (chuỗi con) ("tên của hãng khác").
+//   7'. amTietChung : khóa BẰNG squash của 1–4 từ liền nhau trong normalize(name), MỌI từ của cửa sổ là âm tiết tiếng Việt
+//                    (isVietSyllable của src/off-search.js), ở ≥ SYLLABLE_DF_MIN (1) sản phẩm có brand khác rỗng không
+//                    chứa khóa (như 6').
+//   8.  tuAnhThuong : khóa ∈ COMMON_EN, HOẶC có một mục hãng sinh ra khóa mà normalize có 2–3 từ, mọi từ ∈ COMMON_EN ∪
+//                    FOOD_EN.
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
@@ -46,24 +49,79 @@ export const EXTRA_REL = "public/chup-mat-do/kho-phu-893.json";
 export const HANG_DATE = "2026-12-05";
 /** Luật 1: khóa ngắn hơn chừng này ký tự bị bỏ. */
 export const KEY_MIN_CHARS = 3;
-/** Luật 2: khóa một từ cần ít nhất chừng này chữ cái a-z. */
-export const ONE_WORD_MIN_LETTERS = 4;
-/** Luật 6: tỷ lệ sản phẩm (2 danh mục) có khóa trong tên mà brand không có khóa; ≥ ngưỡng này → từ chung. */
+/** Luật 2': mọi khóa cần ít nhất chừng này chữ cái a-z. */
+export const MIN_LETTERS = 4;
+/** Luật 6': tỷ lệ sản phẩm (2 danh mục) có khóa trong tên mà brand (khác rỗng) không chứa khóa; ≥ ngưỡng → từ chung. */
 export const COMMON_DF_MIN = 0.003;
-/** Luật 7: âm tiết Việt có trong tên của ≥ chừng này sản phẩm hãng khác → từ thường. */
+/** Luật 7': cụm âm tiết Việt có trong tên của ≥ chừng này sản phẩm hãng khác → từ thường. */
 export const SYLLABLE_DF_MIN = 1;
-/** Luật 4: không phải tên hãng (so sau khi bỏ dấu cách). */
+/** Luật 6' / 7': cửa sổ 1–4 từ liền nhau. */
+export const WINDOW_MAX = 4;
+/** Luật 4': không phải tên hãng (so sau khi bỏ dấu cách). */
 export const NOT_BRAND = Object.freeze([
+  // chữ loại hình công ty / giá trị rỗng (luật gốc)
   "cong ty", "cty", "cong", "tnhh", "co phan", "jsc", "ltd", "co ltd", "corp", "company", "inc", "group",
   "null", "none", "unknown", "no brand", "noname", "generic", "khong co",
+  // chữ in bao bì / chứng nhận (lệch luật 1)
+  "san xuat tai", "sx tai", "nguyen chat", "thuong hang", "chinh hang", "ocop", "gmp", "gmp who", "haccp", "iso", "halal",
+  "superior quality", "premium quality", "high quality",
+  // giá trị "không có hãng" (lệch luật 1)
+  "inconnue", "sans marque", "unlnown", "i dont know", "idontlnow", "some japanese brand", "khong ro", "no name",
 ]);
-/** Luật 5: tên nước (ORIGIN_COUNTRIES của src/keywords.js + tên tiếng Việt bỏ dấu), so sau khi bỏ dấu cách. */
+/** Luật 5': tên nước (ORIGIN_COUNTRIES của src/keywords.js + tên tiếng Việt bỏ dấu) + tên thành phố (lệch luật 1). */
 export const COUNTRY_NAMES = Object.freeze([
   ...ORIGIN_COUNTRIES, "han quoc", "nhat ban", "trung quoc", "thai lan", "dai loan", "an do", "phap",
+  "ha noi", "sai gon", "ho chi minh", "tp hcm", "da lat", "da nang",
 ]);
+/** Luật 8: từ tiếng Anh thường (khóa trùng → bỏ). */
+export const COMMON_EN = Object.freeze([
+  "select", "good", "happy", "daily", "clear", "simple", "simply", "tasty", "hello", "fresh", "natural", "nature", "best",
+  "original", "classic", "special", "family", "healthy", "delicious", "super", "sweet", "gold", "golden", "smile", "love",
+  "real", "pure", "sparkling", "quality", "superior", "choice", "value", "basic", "extra", "plus", "life", "home",
+]);
+/** Luật 8: tên món / nguyên liệu tiếng Anh (chỉ dùng cho mục hãng 2–3 từ toàn từ thường). */
+export const FOOD_EN = Object.freeze([
+  "water", "coconut", "passion", "fruit", "rice", "paper", "juice", "milk", "tea", "coffee", "sauce", "noodle", "noodles",
+  "salt", "sea", "sugar", "oil", "drink", "snack", "cake", "candy",
+]);
+/** Thứ tự luật (tên trạng thái). */
+export const RULES = Object.freeze(["ngan", "itChuCai", "tuDung", "khongPhaiHang", "tenNuoc", "tuChung", "amTietChung", "tuAnhThuong"]);
 
 /** Khóa hãng: normalize rồi bỏ mọi dấu cách. */
 export const brandKey = (s) => normalize(s).replace(/ /g, "");
+const letters = (k) => k.replace(/[^a-z]/g, "").length;
+
+/**
+ * Đếm "tên của hãng khác" cho luật 6' / 7': với mỗi sản phẩm có brand khác rỗng, mọi cửa sổ 1–4 từ liền nhau của
+ * normalize(name) có squash là một khóa của `wanted`; tính 1 lần / sản phẩm, chỉ khi không mục brand nào của sản phẩm có
+ * squash chứa khóa. → { other: Map khóa → số sp, syllable: Map khóa → số sp (cửa sổ toàn âm tiết Việt) }.
+ */
+export function otherNameCounts(docs, wanted) {
+  const other = new Map();
+  const syllable = new Map();
+  for (const p of docs) {
+    const own = catalogBrands([p]).map(brandKey).filter(Boolean);
+    if (!own.length) continue; // brand rỗng: không tính "hãng khác"
+    const words = normalize(p?.name).split(" ").filter(Boolean);
+    const seen = new Set();
+    const seenSyl = new Set();
+    for (let i = 0; i < words.length; i++) {
+      for (let k = 1; k <= WINDOW_MAX && i + k <= words.length; k++) {
+        const win = words.slice(i, i + k);
+        const sq = win.join("");
+        if (!wanted.has(sq)) continue;
+        seen.add(sq);
+        if (win.every((w) => isVietSyllable(w))) seenSyl.add(sq);
+      }
+    }
+    for (const sq of seen) {
+      if (own.some((b) => b.includes(sq))) continue;
+      other.set(sq, (other.get(sq) || 0) + 1);
+      if (seenSyl.has(sq)) syllable.set(sq, (syllable.get(sq) || 0) + 1);
+    }
+  }
+  return { other, syllable };
+}
 
 /**
  * Dựng danh sách khóa hãng. catalog / extra = mảng sản phẩm { code, name, brand }. → { keys, stats, status } với keys
@@ -73,7 +131,9 @@ export function buildHang(catalog, extra) {
   const banned = new Set([...t1.STOP_WORDS, ...JUNK_EXTRA, ...LOGO_STOP, ...PKG_JUNK_WORDS].map(brandKey));
   const countries = new Set(COUNTRY_NAMES.map(brandKey));
   const notBrand = new Set(NOT_BRAND.map(brandKey));
-  const info = new Map(); // khóa → { oneWord }
+  const commonEn = new Set(COMMON_EN);
+  const plainEn = new Set([...COMMON_EN, ...FOOD_EN]);
+  const info = new Map(); // khóa → { forms: Set normalize của các mục hãng sinh ra khóa }
   const perSource = {};
   for (const [name, list] of [["danhMuc", catalog], ["khoPhu", extra]]) {
     const entries = catalogBrands(list);
@@ -83,34 +143,32 @@ export function buildHang(catalog, extra) {
       const k = n.replace(/ /g, "");
       if (!k) continue;
       keys.add(k);
-      const cur = info.get(k) || { oneWord: false };
-      if (!n.includes(" ")) cur.oneWord = true;
+      const cur = info.get(k) || { forms: new Set() };
+      cur.forms.add(n);
       info.set(k, cur);
     }
     perSource[name] = { sanPham: list.length, mucHang: entries.length, khoa: keys.size };
   }
-  // luật 6 / 7: tên của sản phẩm thuộc hãng khác
-  // số sản phẩm có từ w (đứng riêng) trong tên mà brand của sản phẩm đó không có khóa w; đếm một lượt
   const docs = [...catalog, ...extra];
-  const otherCount = new Map();
-  for (const p of docs) {
-    const own = new Set(catalogBrands([p]).map(brandKey));
-    for (const w of new Set(normalize(p?.name).split(" ").filter(Boolean))) {
-      if (!own.has(w)) otherCount.set(w, (otherCount.get(w) || 0) + 1);
-    }
-  }
-  const dfOther = (k) => otherCount.get(k) || 0;
+  const { other, syllable } = otherNameCounts(docs, new Set(info.keys()));
+  const dfOther = (k) => other.get(k) || 0;
+  const dfSyllable = (k) => syllable.get(k) || 0;
+  const plainForm = (forms) => [...forms].some((n) => {
+    const w = n.split(" ").filter(Boolean);
+    return w.length >= 2 && w.length <= 3 && w.every((x) => plainEn.has(x));
+  });
   const status = new Map();
-  const removed = { ngan: 0, motTuNgan: 0, tuDung: 0, khongPhaiHang: 0, tenNuoc: 0, tuChung: 0, amTietChung: 0 };
-  for (const [k, { oneWord }] of info) {
+  const removed = Object.fromEntries(RULES.map((r) => [r, 0]));
+  for (const [k, { forms }] of info) {
     let s = "giữ";
     if (k.length < KEY_MIN_CHARS) s = "ngan";
-    else if (oneWord && k.replace(/[^a-z]/g, "").length < ONE_WORD_MIN_LETTERS) s = "motTuNgan";
+    else if (letters(k) < MIN_LETTERS) s = "itChuCai";
     else if (banned.has(k)) s = "tuDung";
     else if (notBrand.has(k)) s = "khongPhaiHang";
     else if (countries.has(k)) s = "tenNuoc";
-    else if (oneWord && dfOther(k) >= COMMON_DF_MIN * docs.length) s = "tuChung";
-    else if (oneWord && isVietSyllable(k) && dfOther(k) >= SYLLABLE_DF_MIN) s = "amTietChung";
+    else if (dfOther(k) >= COMMON_DF_MIN * docs.length) s = "tuChung";
+    else if (dfSyllable(k) >= SYLLABLE_DF_MIN) s = "amTietChung";
+    else if (commonEn.has(k) || plainForm(forms)) s = "tuAnhThuong";
     if (s !== "giữ") removed[s]++;
     status.set(k, s);
   }
@@ -120,10 +178,12 @@ export function buildHang(catalog, extra) {
     keys,
     stats: {
       nguon: perSource, gop: info.size, biLoc: removed, conLai: keys.length, soTaiLieuLuat6: docs.length,
-      khongPhaiHang: listOf("khongPhaiHang"), tenNuoc: listOf("tenNuoc"), tuChung: listOf("tuChung"), amTietChung: listOf("amTietChung"),
+      khongPhaiHang: listOf("khongPhaiHang"), tenNuoc: listOf("tenNuoc"), tuChung: listOf("tuChung"),
+      amTietChung: listOf("amTietChung"), tuAnhThuong: listOf("tuAnhThuong"),
     },
     status: (k) => status.get(brandKey(k)) ?? "không có",
     dfOther,
+    dfSyllable,
   };
 }
 
@@ -136,16 +196,18 @@ export function hangMeta(stats) {
     ghiChuGiayPhep: "Cơ sở dữ liệu phái sinh từ Open Food Facts, phát hành theo ODbL 1.0",
     ngayXuat: HANG_DATE,
     sinhBang: "test-ocr/chup-mat-do/xuat-hang.mjs",
+    luat: "test-ocr/chup-mat-do/kwe-sua-4-luat.md + kwe-sua-4-luat-lech-1.md",
     soKhoa: stats.conLai,
     chuanHoa: "NFD bỏ dấu, đ → d, chữ thường, ký tự không phải a-z 0-9 thành dấu cách (normalize của src/keywords.js), rồi bỏ mọi dấu cách; brand tách theo dấu phẩy",
     cachLoc: {
       ngan: `khóa < ${KEY_MIN_CHARS} ký tự`,
-      motTuNgan: `khóa một từ < ${ONE_WORD_MIN_LETTERS} chữ cái a-z`,
+      itChuCai: `mọi khóa < ${MIN_LETTERS} chữ cái a-z`,
       tuDung: "khóa trùng STOP_WORDS (T1) / JUNK_EXTRA / LOGO_STOP / PKG_JUNK_WORDS (src/keywords.js)",
-      khongPhaiHang: "khóa trùng chữ loại hình công ty / giá trị rỗng (NOT_BRAND của xuat-hang.mjs)",
-      tenNuoc: "khóa trùng tên nước (COUNTRY_NAMES của xuat-hang.mjs)",
-      tuChung: `khóa một từ là từ đứng riêng trong tên của ≥ ${COMMON_DF_MIN * 100} % sản phẩm (2 danh mục) có brand không chứa khóa`,
-      amTietChung: `khóa một từ là một âm tiết tiếng Việt (isVietSyllable) và là từ đứng riêng trong tên của ≥ ${SYLLABLE_DF_MIN} sản phẩm có brand không chứa khóa`,
+      khongPhaiHang: `khóa trùng (bỏ dấu cách) một mục: ${NOT_BRAND.join(", ")}`,
+      tenNuoc: `khóa trùng (bỏ dấu cách) một mục: ${COUNTRY_NAMES.join(", ")}`,
+      tuChung: `khóa bằng squash của 1–${WINDOW_MAX} từ liền nhau trong tên của ≥ ${COMMON_DF_MIN * 100} % sản phẩm (2 danh mục) có brand khác rỗng mà không mục brand nào chứa khóa (chuỗi con)`,
+      amTietChung: `khóa bằng squash của 1–${WINDOW_MAX} từ liền nhau, mọi từ là âm tiết tiếng Việt (isVietSyllable), trong tên của ≥ ${SYLLABLE_DF_MIN} sản phẩm có brand khác rỗng không chứa khóa`,
+      tuAnhThuong: `khóa ∈ COMMON_EN (${COMMON_EN.join(", ")}); hoặc một mục hãng sinh ra khóa có 2–3 từ, mọi từ ∈ COMMON_EN ∪ FOOD_EN (${FOOD_EN.join(", ")})`,
     },
     soDem: { nguon: stats.nguon, gop: stats.gop, biLoc: stats.biLoc },
   };
@@ -170,28 +232,80 @@ export function measuredBrandKeys(codes, truthRows, ...productLists) {
   return out;
 }
 
-/** Bản ẩn: bỏ khỏi keys mọi khóa trong `hide` (Set), giữ thứ tự. */
-export const hiddenKeys = (keys, hide) => keys.filter((k) => !hide.has(k));
+/** Bản ẩn (lệch luật 1): khóa ẩn có ≥ MIN_LETTERS chữ cái a-z dùng để bỏ cả khóa CHỨA nó. */
+const containers = (hide) => [...hide].filter((h) => letters(h) >= MIN_LETTERS);
+
+/**
+ * Bản ẩn: bỏ khỏi keys (i) mọi khóa trong `hide` (Set) VÀ (ii) mọi khóa có squash CHỨA (chuỗi con) một khóa ẩn có ≥ 4 chữ
+ * cái a-z (lệch luật 1: 'chinsufoods' chứa 'chinsu'); giữ thứ tự.
+ */
+export function hiddenKeys(keys, hide) {
+  const sub = containers(hide);
+  return keys.filter((k) => !hide.has(k) && !sub.some((h) => k.includes(h)));
+}
+
+/** Các khóa bị bỏ THÊM ở (ii) của bản ẩn (không thuộc `hide` nhưng chứa một khóa ẩn ≥ 4 chữ cái); giữ thứ tự. */
+export function hiddenExtraKeys(keys, hide) {
+  const sub = containers(hide);
+  return keys.filter((k) => !hide.has(k) && sub.some((h) => k.includes(h)));
+}
 
 function readProducts(rel) {
   return JSON.parse(fs.readFileSync(path.join(ROOT, ...rel.split("/")), "utf8")).products;
 }
 
+/** Khóa reviewer vòng 1 nêu (NGHIÊM TRỌNG 1, NÊN SỬA 1–2) + khóa theo dõi của prompt: in trạng thái. */
+export const WATCH_KEYS = Object.freeze([
+  "namduong", "coop", "coopselect", "vinamilk", "select", "vietnam", "chinsu", "chinsufoods",
+  "sanxuattai", "nguyenchat", "thuonghang", "ocop", "gmpwho", "superiorquality", "nuoctuong", "banhtrang", "dauphong",
+  "gaolut", "huongchanh", "phobo", "bunbohue", "thucphamchay", "coconutwater", "passionfruit", "ricepaper", "sparkling",
+  "its", "hello", "simple", "simply", "tasty", "good", "happy", "daily", "clear", "inconnue", "unlnown", "idontlnow",
+  "sansmarque", "somejapanesebrand", "hanoi", "saigon", "dalat", "huongdansudung", "thanhphandinhduong",
+  "chinsuphostory", "famivinasoy", "nestlemilo", "suamocchau", "paldovina", "koreno", "vinamilkgreenfarm",
+]);
+
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const dry = process.argv.includes("--kiem");
   const catalog = readProducts(CATALOG_REL);
   const extra = readProducts(EXTRA_REL);
-  const { keys, stats, status, dfOther } = buildHang(catalog, extra);
+  const { keys, stats, status, dfOther, dfSyllable } = buildHang(catalog, extra);
   const json = hangJson(hangMeta(stats), keys);
   const out = path.join(ROOT, ...OUT_REL.split("/"));
+  const before = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")).keys : [];
   if (!dry) fs.writeFileSync(out, json, "utf8");
-  const watch = ["namduong", "coop", "coopselect", "vinamilk", "select", "vietnam"];
+  // hãng của 30 mã đo (chỉ báo; không đổi hang.json): cột thuong_hieu của test-ocr/truth.csv (chỉ đọc)
+  const { parseCsv, TRUTH_FILE } = await import("./tra-google-do.mjs");
+  const { ALL_CODES } = await import("./nang-t1-do.mjs");
+  const truthRows = parseCsv(fs.readFileSync(TRUTH_FILE, "utf8"));
+  const hide = measuredBrandKeys(ALL_CODES, truthRows, catalog, extra);
+  const an = hiddenKeys(keys, hide);
+  const extraHidden = hiddenExtraKeys(keys, hide);
+  const codeBrands = Object.fromEntries(ALL_CODES.map((c) => [c, String(truthRows.find((r) => String(r.code) === c)?.thuong_hieu ?? "")
+    .split(",").map(brandKey).filter(Boolean)]));
+  const inList = (list) => {
+    const set = new Set(list);
+    const codes = ALL_CODES.filter((c) => codeBrands[c].some((b) => set.has(b)));
+    const brands = [...new Set(ALL_CODES.flatMap((c) => codeBrands[c].filter((b) => set.has(b))))].sort();
+    return { ma: codes.length, hang: brands };
+  };
+  const variants = (list) => ALL_CODES.filter((c) => codeBrands[c].some((b) => letters(b) >= MIN_LETTERS && list.some((k) => k !== b && k.includes(b)))).length;
+  const oldFull = inList(before);
+  const newFull = inList(keys);
   console.log(JSON.stringify({
     file: dry ? "(không ghi, --kiem)" : out,
     ...stats,
     raw: Buffer.byteLength(json),
     gzip: zlib.gzipSync(json, { level: 9 }).length,
     sha256: crypto.createHash("sha256").update(json).digest("hex"),
-    theoDoi: Object.fromEntries(watch.map((k) => [k, `${status(k)} (tên hãng khác: ${dfOther(k)})`])),
+    theoDoi: Object.fromEntries(WATCH_KEYS.map((k) => [k, `${status(k)} (tên hãng khác: ${dfOther(k)}, cụm âm tiết: ${dfSyllable(k)})`])),
+    banAn: {
+      tapAn: hide.size, conLai: an.length, boThemChuoiCon: extraHidden.length, viDuBoThem: extraHidden.slice(0, 10),
+      hang30MaAn: inList(an), maCoBienTheChuaHangAn: variants(an),
+    },
+    hang30Ma: {
+      fileCuTrenDia: before.length ? oldFull : "(không có file cũ)", moi: newFull,
+      hangCuBiLoc: oldFull.hang.filter((b) => !newFull.hang.includes(b)).map((b) => `${b}: ${status(b)}`),
+      maCoBienTheChuaHangDayDu: variants(keys),
+    },
   }, null, 1));
 }
