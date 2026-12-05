@@ -765,3 +765,195 @@ export function mMethods(t1, rIndex, rows) {
   return { M1: a.m1, M2: a.m2, M3: a.m3, M4: a.m4, M5: b.m3, M6: b.m4 };
 }
 // ==== kwe-sua-2: các cách M* (hết) ====
+
+// ==== kwe-sua-3: các cách N* (bắt đầu) ====
+// Đợt kwe-sua-3: sửa M5 (app đang dùng) để không mất tên hãng. Luật chốt trước: test-ocr/chup-mat-do/kwe-sua-3-luat.md
+// (L4, commit 33bc7df), khung đo test-ocr/chup-mat-do/kwe-sua-3-do.mjs. Mọi cách xây trên M5 (làm sạch có luật mảnh,
+// logo theo khung, 3 dòng to nhất, số đo cuối). KHÔNG đổi M1–M6 / K* / E* ở trên; app vẫn dùng M5 (KEYWORD_METHOD).
+// Không ghi cứng tên hãng / sản phẩm ở phần này (tests/kwe-sua-3.test.js đọc nguồn kiểm); hãng của N5 lấy từ danh mục.
+//
+// Ví dụ (dòng giả):
+//   nMethods(t1, rIndex, geoRows(items), { products })  → { N1, N2, N3, N4, N5, N6 }  (mỗi cách một câu, ≤ 8 từ)
+//   upperRatio("AcME") → 0.75
+
+/** N1: khung logo cao ≥ chừng này × h của dòng to nhất (M5: 0,25). */
+export const N_LOGO_H_MIN = 0.15;
+/** N1: tỷ lệ chữ hoa tối thiểu của khung logo (M5: mọi chữ cái viết hoa). */
+export const N_UPPER_MIN = 0.75;
+/** N2: số từ logo tối đa (đếm như buildAccentQuery). */
+export const N_LOGO_WORDS_MAX = 3;
+/** N5: số từ hãng được bảo vệ tối đa. */
+export const N_BRAND_WORDS_MAX = 4;
+/** N5: khóa hãng một từ cần ít nhất chừng này chữ cái a-z. */
+export const N_BRAND_ONE_WORD_LETTERS = 4;
+
+/** Tỷ lệ chữ hoa: số ký tự chữ viết hoa / số ký tự chữ (\p{L}); không có chữ cái → 0. */
+export function upperRatio(text) {
+  const letters = [...String(text ?? "")].filter((c) => /\p{L}/u.test(c));
+  if (!letters.length) return 0;
+  return letters.filter((c) => c !== c.toLowerCase()).length / letters.length;
+}
+
+/** Số từ đếm như buildAccentQuery (số phần của normalize(từ)). */
+const countWords = (ws) => ws.reduce((n, w) => n + normalize(w).split(" ").filter(Boolean).length, 0);
+
+/** N1: một khung có phải mảnh logo không (1–2 từ logo, tỷ lệ chữ hoa ≥ 0,75, score ≥ 0,5, nửa trên, h ≥ 0,15 × hmax). */
+function isLogoPieceLow(t1, rIndex, b, frame) {
+  const ws = rawWords(t1, rIndex, b.text).map((t) => t.w);
+  if (ws.length < 1 || ws.length > 2 || !ws.every(isLogoWord)) return false;
+  if (upperRatio(b.text) < N_UPPER_MIN) return false;
+  const c = Number(b.score);
+  if (b.score != null && Number.isFinite(c) && c < LOGO_MIN_CONF) return false;
+  return (b.minY + b.maxY) / 2 <= frame.mid && b.maxY - b.minY >= N_LOGO_H_MIN * frame.hmax;
+}
+
+/** Ghép mảnh thành cụm như logoClusters của M3 / M5 (hở dọc, lệch tâm ngang, bắc cầu; cùng thứ tự). */
+function clusterPieces(pieces) {
+  const parent = pieces.map((_, i) => i);
+  const find = (i) => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  for (let i = 0; i < pieces.length; i++) {
+    for (let j = i + 1; j < pieces.length; j++) {
+      const a = pieces[i];
+      const b = pieces[j];
+      const gap = Math.max(0, Math.max(a.minY, b.minY) - Math.min(a.maxY, b.maxY));
+      const hMean = (a.maxY - a.minY + b.maxY - b.minY) / 2;
+      const dx = Math.abs((a.minX + a.maxX) / 2 - (b.minX + b.maxX) / 2);
+      if (gap <= LOGO_GAP_MAX * hMean && dx <= LOGO_DX_MAX * Math.max(a.maxX - a.minX, b.maxX - b.minX)) parent[find(i)] = find(j);
+    }
+  }
+  const groups = new Map();
+  pieces.forEach((p, i) => {
+    const k = find(i);
+    if (!groups.has(k)) groups.set(k, []);
+    groups.get(k).push(p);
+  });
+  const cy = (p) => (p.minY + p.maxY) / 2;
+  return [...groups.values()]
+    .map((g) => g.sort((a, b) => cy(a) - cy(b) || a.minX - b.minX))
+    .sort((a, b) => Math.min(...a.map((p) => p.minY)) - Math.min(...b.map((p) => p.minY))
+      || Math.min(...a.map((p) => p.minX)) - Math.min(...b.map((p) => p.minX)));
+}
+
+/** N2: duyệt cụm theo thứ tự, dùng cụm khi tổng số từ ≤ N_LOGO_WORDS_MAX; cụm vượt bỏ qua NGUYÊN cụm. */
+function limitClusters(t1, rIndex, clusters) {
+  const out = [];
+  let used = 0;
+  for (const c of clusters) {
+    const n = countWords(c.flatMap((p) => rawWords(t1, rIndex, p.text).map((t) => t.w)));
+    if (used + n > N_LOGO_WORDS_MAX) continue;
+    out.push(c);
+    used += n;
+  }
+  return out;
+}
+
+/** N6: như withoutBoxes nhưng hàng mất khung logo giữ h của hàng trước khi bỏ khung. */
+function withoutBoxesKeepH(rows, drop) {
+  const out = [];
+  for (const r of rows) {
+    const boxes = r.boxes.filter((b) => !drop.has(b));
+    if (!boxes.length) continue;
+    out.push(boxes.length === r.boxes.length ? r : { ...makeRow(boxes), h: r.h });
+  }
+  return out;
+}
+
+const brandKeyCache = new WeakMap();
+
+/**
+ * N5: khóa hãng dùng được từ danh mục: buildBrandDict(catalogBrands(products)), bỏ khóa một từ < 4 chữ cái a-z và
+ * khóa một từ là từ dừng của T1 / JUNK_EXTRA / LOGO_STOP / PKG_JUNK_WORDS. Sắp theo số phần giảm dần, hòa → thứ tự
+ * từ điển. products không phải mảng → null.
+ */
+function brandKeysOf(t1, products) {
+  if (!Array.isArray(products)) return null;
+  if (brandKeyCache.has(products)) return brandKeyCache.get(products);
+  const banned = new Set([...t1.STOP_WORDS, ...JUNK_EXTRA, ...LOGO_STOP, ...PKG_JUNK_WORDS]);
+  const keys = buildBrandDict(catalogBrands(products)).keys
+    .map((k, order) => ({ k, parts: k.split(" "), order }))
+    .filter(({ k, parts }) => parts.length > 1 || (k.replace(/[^a-z]/g, "").length >= N_BRAND_ONE_WORD_LETTERS && !banned.has(k)))
+    .sort((a, b) => b.parts.length - a.parts.length || a.order - b.order);
+  brandKeyCache.set(products, keys);
+  return keys;
+}
+
+/**
+ * N5: cụm hãng khớp NGUYÊN từ trong các hàng đã làm sạch (trong cùng một hàng, khung theo minX, từ rawWords; khớp bắt
+ * đầu / kết thúc đúng ranh giới từ; khóa nhiều phần thử trước). Chọn theo h hàng giảm dần → hàng trên trước → từ trước,
+ * bỏ trùng, tổng ≤ N_BRAND_WORDS_MAX từ (cụm vượt bỏ qua). → mảng từ gốc (mỗi từ một phần tử).
+ */
+function brandWordsOf(t1, rIndex, cleaned, keys) {
+  if (!keys || !keys.length) return [];
+  const found = [];
+  cleaned.forEach((row, ri) => {
+    const words = row.boxes
+      .flatMap((b) => rawWords(t1, rIndex, b.text).map((t) => ({ w: t.w, parts: normalize(t.w).split(" ").filter(Boolean) })))
+      .filter((x) => x.parts.length);
+    for (let i = 0; i < words.length;) {
+      let end = -1;
+      for (const key of keys) {
+        let parts = [];
+        for (let j = i; j < words.length && parts.length < key.parts.length; j++) {
+          parts = parts.concat(words[j].parts);
+          if (parts.length === key.parts.length && parts.join(" ") === key.k) end = j;
+        }
+        if (end >= 0) break;
+      }
+      if (end < 0) { i++; continue; }
+      const ws = words.slice(i, end + 1);
+      found.push({ words: ws.map((x) => x.w), norm: ws.flatMap((x) => x.parts).join(" "), n: ws.reduce((s, x) => s + x.parts.length, 0), h: row.h, ri, i });
+      i = end + 1;
+    }
+  });
+  found.sort((a, b) => b.h - a.h || a.ri - b.ri || a.i - b.i);
+  const out = [];
+  const seen = new Set();
+  let used = 0;
+  for (const f of found) {
+    if (seen.has(f.norm) || used + f.n > N_BRAND_WORDS_MAX) continue;
+    seen.add(f.norm);
+    used += f.n;
+    out.push(...f.words);
+  }
+  return out;
+}
+
+/**
+ * Các cách N1–N6 cho một ca (luật kwe-sua-3 L4). rows = geoRows(khung OCR); opts.products = danh mục app đã tải (chỉ
+ * N5 dùng; không có → N5 = N3). Nền M5: làm sạch có luật mảnh, mảnh logo theo khung ghép dọc, 3 dòng to nhất, số đo.
+ * N1 = logo thấp (0,15 × hmax) + tỷ lệ chữ hoa ≥ 0,75; N2 = logo M5 tối đa 3 từ; N3 = N1 + N2; N4 = N3 + ưu tiên dòng
+ * tiếng Anh như M4; N5 = N3 + hãng danh mục đứng đầu (≤ 4 từ); N6 = N3 + giữ h hàng khi bỏ khung logo.
+ */
+export function nMethods(t1, rIndex, rows, { products } = {}) {
+  const empty = { N1: "", N2: "", N3: "", N4: "", N5: "", N6: "" };
+  if (!Array.isArray(rows) || !rows.length) return empty;
+  if (rows.some((r) => !r || !Array.isArray(r.boxes))) throw new TypeError("nMethods cần hàng của geoRows (có khung)");
+  const measure = pickMeasure(rows);
+  const cleaned = cleanRows(rows, { fragments: true });
+  const frame = frameOf(cleaned);
+  const wordsOf = (text) => rawWords(t1, rIndex, text).map((t) => t.w);
+  const lowClusters = frame
+    ? clusterPieces(cleaned.flatMap((r) => r.boxes.filter((b) => isLogoPieceLow(t1, rIndex, b, frame))))
+    : [];
+  const m5Clusters = logoClusters(t1, rIndex, cleaned);
+  const run = ({ low = false, limit = false, english = false, keepH = false, brand = [] }) => {
+    let clusters = low ? lowClusters : m5Clusters;
+    if (limit) clusters = limitClusters(t1, rIndex, clusters);
+    const used = new Set(clusters.flat());
+    const logoWords = clusters.flatMap((c) => c.flatMap((p) => wordsOf(p.text)));
+    let rest = keepH ? withoutBoxesKeepH(cleaned, used) : withoutBoxes(cleaned, used);
+    if (english) rest = preferEnglish(t1, rIndex, rest);
+    const big = bigLines(t1, rIndex, rest, 3).flatMap((l) => l.words);
+    return buildAccentQuery([...brand, ...logoWords, ...big], measure);
+  };
+  const brand = brandWordsOf(t1, rIndex, cleaned, brandKeysOf(t1, products));
+  return {
+    N1: run({ low: true }),
+    N2: run({ limit: true }),
+    N3: run({ low: true, limit: true }),
+    N4: run({ low: true, limit: true, english: true }),
+    N5: run({ low: true, limit: true, brand }),
+    N6: run({ low: true, limit: true, keepH: true }),
+  };
+}
+// ==== kwe-sua-3: các cách N* (hết) ====
