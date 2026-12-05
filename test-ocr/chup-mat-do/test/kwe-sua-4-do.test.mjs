@@ -53,7 +53,7 @@ describe("chấm 5 ca thật (luật (ii)) trên chuỗi mẫu", () => {
     assert.deepEqual(judgeReal("namduong", "NamDuong SINCE 1951 500ml").rac, ["since", "1951"]);
     assert.deepEqual(judgeReal("vinamilk1l", "Vinamilk 1799 2100 1l").rac, []); // ngoài 1800–2099
     for (const w of ["estd", "close", "open", "made", "korea", "ron"]) assert.equal(judgeReal("vinamilkHop", `VINAMILK ${w}`).dat, false, w);
-    assert.equal(judgeReal("coop", "COOP a b c d e SEA SALT").dat, false); // 9 từ
+    assert.equal(judgeReal("coop", "COOP a b c d e f SEA SALT").dat, false); // 9 từ
     assert.equal(judgeReal("coop", "").dat, false);
     assert.throws(() => judgeReal("khac", "x"));
   });
@@ -104,7 +104,7 @@ describe("luật chọn (iv)", () => {
     // bản ẩn thấp hơn N6 vẫn chọn được (chỉ báo)
     assert.equal(pick({ N6, N7: fake(49, 18, 4, 40) }, fakeReal({ N7: ALL5 }), { N7: fake(10, 1, 9, 0) }).chon, "N7");
     // bản chính tốt hơn KHÔNG dùng để phá hòa
-    assert.equal(pick({ ...t, N7: fake(60, 36, 0, 58) }, R).chon, "N7a");
+    assert.equal(pick({ ...t, N7: fake(60, 36, 0, 58) }, R, { N7: fake(49, 18, 4, 40) }).chon, "N7a");
   });
   test("không cách nào đạt → giữ N6", () => {
     const c = pick({ N6, N7: fake(48, 18, 4, 40), N7a: fake(49, 18, 4, 37), N7b: fake(49, 18, 4, 40) }, fakeReal({ N7: ALL5, N7a: ALL5, N7b: ALL5.slice(1) }));
