@@ -9,7 +9,7 @@ import {
   PHOTO_CONFIRM_ID, PHOTO_NONE_ID,
   renderGoogleOcr, renderGoogleKeywords, renderGoogleResults, renderGoogleError, GOOGLE_QUERY_ID
 } from "./render.js";
-import { pickKeywords, searchGoogle, cleanUserQuery } from "./tra-google.js";
+import { pickKeywords, searchGoogle, cleanUserQuery, KEYWORD_METHOD, hangUrl, loadBrandKeys } from "./tra-google.js";
 import {
   ocrServerUrl, prepareImage, sendOcr, frontButtonState, after401View, frontErrorView, afterResultScroll, frontPickBlock,
   photoOutcome, photoMessage, photoFollowMessage, isUnconfirmed, confirmStatusText, confirmAction, OFF_WAIT_TEXT,
@@ -1394,7 +1394,7 @@ result.addEventListener("click", onFrontClick);
 frontBox.addEventListener("click", onFrontClick);
 
 // ---- Tra Google (đợt ocr-kwe-gg vòng 2): ảnh mặt trước → máy chủ OCR → từ khóa → máy chủ /tra-google ----
-// Phần thuần ở src/tra-google.js (pickKeywords = cách KEYWORD_METHOD của src/tra-google.js (N6 từ đợt kwe-sua-3; trước M5 (kwe-sua-2), K2 (kwe-chu-to))), HTML ở render.js. Ở đây chỉ nối: cần đăng
+// Phần thuần ở src/tra-google.js (pickKeywords = cách KEYWORD_METHOD của src/tra-google.js (N7b từ đợt kwe-sua-4 vòng 4; trước N6 (kwe-sua-3), M5 (kwe-sua-2), K2 (kwe-chu-to))), HTML ở render.js. Ở đây chỉ nối: cần đăng
 // nhập như "Chụp mặt trước" (token phiên hiện tại); T1 + danh mục nạp bằng loadFrontSearch (dùng chung, chỉ ở lượt chọn
 // ảnh đầu tiên được gửi). Không đụng luồng "Chụp mặt trước" / quét mã vạch. Đặt SAU handler chọn ảnh của "Chụp mặt
 // trước" và TRƯỚC updateFrontButton() / initAuth() (setAuth gọi updateGoogleView ngay khi initAuth chạy).
@@ -1407,6 +1407,26 @@ const googleOcr = $("#googleOcr"), googleKeywords = $("#googleKeywords"), google
 let googleTurn = 0;
 let googleAbort = null;
 let googleBusy = false;
+
+// Danh sách tên hãng cho N7b (đợt kwe-sua-4 vòng 4): file chup-mat-do/hang.json (~24 KB, ngoài danh sách lưu sẵn),
+// nạp lười CHỈ ở lượt chọn ảnh của màn Tra Google (đã đăng nhập, sau câu hỏi gửi nguyên bản), song song lúc gửi ảnh.
+// Lỗi / hết giờ: một dòng console.error, không hiện câu lỗi; brandKeys null nên N7b ra đúng câu N6; lần chọn ảnh sau thử lại.
+let googleBrandsPromise = null;
+
+/** Tải danh sách hãng (loadBrandKeys không ném, lỗi → null). Giữ promise; kết quả null thì xóa để lần sau thử lại. */
+function loadGoogleBrands() {
+  if (!googleBrandsPromise) {
+    const p = loadBrandKeys({ url: hangUrl(document.baseURI) }).then((keys) => {
+      if (!keys) {
+        console.error("Tra Google: không tải được danh sách tên hãng (hang.json), dùng câu tra không có hãng.");
+        if (googleBrandsPromise === p) googleBrandsPromise = null;
+      }
+      return keys;
+    });
+    googleBrandsPromise = p;
+  }
+  return googleBrandsPromise;
+}
 
 /** Dòng trạng thái của màn Tra Google: chỉ đổi chữ (textContent). */
 function sayGoogle(text = "", warn = false) {
@@ -1524,6 +1544,7 @@ googleFile.addEventListener("change", async (ev) => {
     }
     const searchReady = loadFrontSearch(); // T1 + danh mục cho pickKeywords (tải song song lúc gửi ảnh)
     searchReady.catch(() => {});
+    const brandsP = loadGoogleBrands(); // danh sách hãng cho N7b (không ném; lỗi → null → câu N6)
     const token = await googleToken();
     if (stale()) return;
     sayGoogle("Đang gửi ảnh tới máy chủ đọc chữ…");
@@ -1549,7 +1570,9 @@ googleFile.addEventListener("change", async (ev) => {
       return;
     }
     if (stale()) return;
-    const k = pickKeywords(s.t1, s.rIndex, r.items);
+    const brandKeys = await brandsP; // loadGoogleBrands không ném
+    if (stale()) return;
+    const k = pickKeywords(s.t1, s.rIndex, r.items, KEYWORD_METHOD, { brandKeys });
     googleOcr.innerHTML = renderGoogleOcr(k.text);
     googleOcrBox.hidden = false;
     googleKeywords.innerHTML = renderGoogleKeywords(k.words, k.query);

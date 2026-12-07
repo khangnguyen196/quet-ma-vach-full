@@ -3,9 +3,13 @@
 // đệm, các trần lượt; server/README.md mục /tra-google).
 // - googleUrl(q): link tự mở Google (khi máy chủ lỗi / 0 kết quả).
 // - traGoogleUrl(base): <gốc máy chủ OCR>/tra-google.
-// - pickKeywords(t1, rIndex, items): chữ OCR → từ khóa + câu tra, ĐÚNG cách KEYWORD_METHOD (N6 từ đợt kwe-sua-3:
-//   M5 + logo thấp hơn / tối đa 3 từ + giữ chiều cao hàng khi bỏ khung logo; trước đó M5 (đợt kwe-sua-2): K2 trên hàng
-//   bỏ chữ rác bao bì + logo đầu câu; trước nữa K2: 3 dòng chữ to nhất, giữ dấu, + số đo) của src/keywords.js (PLAN.md).
+// - pickKeywords(t1, rIndex, items, method, { brandKeys }): chữ OCR → từ khóa + câu tra, ĐÚNG cách KEYWORD_METHOD
+//   (N7b từ đợt kwe-sua-4 vòng 4: N6 + 1 cụm tên hãng của hang.json đứng đầu câu + bỏ EST / SINCE + năm + ưu tiên dòng
+//   tiếng Anh; trước đó N6 (kwe-sua-3): M5 + logo thấp hơn / tối đa 3 từ + giữ chiều cao hàng khi bỏ khung logo; M5
+//   (kwe-sua-2): K2 trên hàng bỏ chữ rác bao bì + logo đầu câu; K2: 3 dòng chữ to nhất, giữ dấu, + số đo) của
+//   src/keywords.js (PLAN.md).
+// - hangUrl(base) / parseBrandKeys(json) / loadBrandKeys({ url, fetch, signal, timeoutMs }): danh sách tên hãng
+//   public/chup-mat-do/hang.json cho N7b; main.js nạp lười ở màn Tra Google; loadBrandKeys không ném, lỗi → null → N6.
 // - cleanUserQuery(s): câu người dùng sửa (NFC, cắt khoảng trắng, ≤ 200 ký tự, không ép 8 từ).
 // - searchGoogle({ … }): gọi máy chủ, KHÔNG bao giờ ném; lỗi → { ok: false, kind, text } (câu của giao diện).
 // - cleanItems(ket_qua): lọc lại kết quả máy chủ (link http(s), ảnh nhỏ theo tên máy + đường dẫn, cắt chuỗi dài, ≤ 10).
@@ -13,10 +17,41 @@
 // Ví dụ:
 //   googleUrl("mì hảo hảo")  → "https://www.google.com/search?q=m%C3%AC%20h%E1%BA%A3o%20h%E1%BA%A3o"
 //   await searchGoogle({ base, token, q: "OMACHI Mì khoai tây 80g" }) → { ok: true, items: [{ title, link, … }], cache: false }
-import { geoRows, kMethods, mMethods, nMethods, ocrText } from "./keywords.js";
+import { geoRows, kMethods, mMethods, n7Methods, nMethods, ocrText } from "./keywords.js";
 
 /**
- * Cách rút câu tra app dùng. Đợt kwe-sua-3 vòng 2 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-3-luat.md + lệch luật 1
+ * Cách rút câu tra app dùng: N7b từ đợt kwe-sua-4 vòng 4 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-4-luat.md + lệch
+ * luật 1 / 2, khung đo kwe-sua-4-do.mjs --do 1 lần, commit 924889a). N7b = N6 + bỏ chữ rác năm thành lập (EST / ESTD /
+ * SINCE + năm cùng hàng) + 1 cụm tên hãng (khớp nguyên khóa của hang.json, 1–3 từ liền nhau, theo thứ tự đọc) đứng đầu
+ * câu + dòng tiếng Anh thay dòng tiếng Việt mất dấu + ≤ 8 từ, số đo cuối (n7Methods của src/keywords.js).
+ * Đo trên 60 ca: đạt chính 50/60 (N6 49), đạt đủ 19/36 (N6 18), số đo sai 4/36, câu có tên hãng 42/58 (N6 37); 5 ca thật
+ * 5/5 (N6 2/5: Nam Dương, Co.op 'SEA SALT', Vinamilk 1L 'EST').
+ * Rủi ro (nói thẳng): bản ẩn (bỏ hãng của 30 mã đo khỏi danh sách) 47 / 16 THẤP HƠN N6 49 / 18: nếu áp luật chọn lên
+ * bản ẩn thì N7b trượt (mất ca Koreno 8936028641487 A / B); lợi ích về hãng chủ yếu ở hãng có sẵn trong hang.json (câu có
+ * hãng bản chính +5, bản ẩn chỉ +1); N7b đổi câu ở 25/60 ca so với N6; 5 ca thật là ca dùng để thiết kế N7* (không phải
+ * phép thử độc lập); tên món / hãng phụ có thể lên đầu câu ('nuoctuong' ở 8936134361040, 'cana' ở 8934588022111 đẩy mất
+ * 'NHIEN' / 'CHANH', Mộc Châu 8936012061321 lặp hãng 'MOCCHAU MILK MÔC CHÂU' mất 'DUNG'). Theo luật, bản ẩn chỉ báo.
+ * hang.json (1.703 khóa, ~24 KB) nạp lười ở màn Tra Google (main.js loadGoogleBrands), không lưu sẵn trong service
+ * worker; lỗi / hết giờ (HANG_TIMEOUT_MS) → brandKeys null → n7Methods ra đúng câu N6.
+ * Cách quay về N7b → N6 (đã chạy thật ở kwe-sua-4 vòng 4 trong worktree tách riêng ở scratchpad, đã gỡ):
+ *  (A, khuyên dùng) đổi KEYWORD_METHOD về "N6" và sửa kèm 4 test: tests/tra-google.test.js:206 (hằng "N7b" → "N6"),
+ *  tests/tra-google.test.js:439 (`[undefined, tg.KEYWORD_METHOD, "N7b"]` → `["N7b"]`: test câu N7b truyền rõ "N7b"),
+ *  tests/kwe-sua-3.test.js:360 và tests/kwe-sua-4.test.js:377 (hằng "N7b" → "N6"). Chỉ đổi hằng: npm test 951 / 955 (đỏ
+ *  đúng 4 test này); sửa xong 955 / 955, build sạch. main.js GIỮ nạp hang.json (N6 bỏ qua brandKeys, chỉ tốn 1 lần tải
+ *  ~24 KB khi chọn ảnh); gỡ loadGoogleBrands thì phải bỏ luật đọc nguồn trong tests/tra-google.test.js (= bỏ test), nên
+ *  muốn gỡ hẳn thì dùng (B).
+ *  (B) PowerShell: `$env:GIT_EDITOR="true"; git revert <sha feat> e39cf42` (sha feat = commit "feat(tra-google): app dùng
+ *  N7b…", ghi ở PLAN.md kwe-sua-4 vòng 4; tìm: `git log --oneline --grep "app dùng N7b"`; revert feat TRƯỚC, rồi commit
+ *  test e39cf42). Không xung đột; npm test 941 / 941 (như trước vòng 4), build sạch. Chỉ revert feat: 940 / 955 (15 test
+ *  N7b đỏ). Có xung đột thì sửa file, `git add <file>; $env:GIT_EDITOR="true"; git revert --continue`.
+ * Cách quay về N6 → M5 (CHỈ sau khi đã về N6 ở trên): (A) đổi KEYWORD_METHOD về "M5" và sửa kèm test (danh sách đủ ở PLAN.md
+ * kwe-sua-3 + kwe-sua-4 vòng 3); (B) `git revert c9ddf82 caae2c0`: xung đột ở khối comment này → giữ phần comment cũ (M5),
+ * sửa kèm dòng src/tra-google.js của CLAUDE.md, ghi PLAN.md "app dùng M5", dòng hằng là "M5", rồi
+ * `git add src/tra-google.js; $env:GIT_EDITOR="true"; git revert --continue`. Số ở đoạn lịch sử N6 dưới đây ("4 / 905", "903 / 903") là số
+ * của kwe-sua-3 (trên b7953de); kiểm lại trên 924889a (kwe-sua-4 vòng 3): (A) 941 / 941 (chỉ đổi hằng 936 / 941), (B)
+ * 938 / 939 (đỏ đúng test hằng của tests/kwe-sua-4.test.js).
+ *
+ * Lịch sử N6 (đợt kwe-sua-3 vòng 2, luật chốt trước test-ocr/chup-mat-do/kwe-sua-3-luat.md + lệch luật 1
  * kwe-sua-3-luat-lech-1.md, khung đo kwe-sua-3-do.mjs --do 1 lần, commit f9456b1): N6 = M5 + mảnh logo thấp hơn
  * (≥ 0,15 × dòng to nhất, tỷ lệ chữ hoa ≥ 0,75) + logo tối đa 3 từ + hàng mất khung logo GIỮ chiều cao cũ (sửa ca
  * Vinamilk 8934673300759: M5 bỏ khung SUSU rồi dựng lại hàng nên h hàng 'Vinamilk' tụt 413 → 68 và bị cắt 8 từ).
@@ -29,21 +64,22 @@ import { geoRows, kMethods, mMethods, nMethods, ocrText } from "./keywords.js";
  * không lọt 3 dòng to nhất; đúng chữ luật, PLAN.md kwe-sua-3 vòng 3). Ngoài cột thương hiệu: mất 'Quinasoy' A / B
  * 8934614031322 (hãng Fami còn), mất 'NUOC TUONG' 8936134361040, mất hương vị 'Huong Nho' B 8936025773181; đưa từ không
  * phải hãng lên đầu câu ('RESEALABLE ZIPALOCK', 'BANHSNACK'); rủi ro luật mảnh của M5 giữ nguyên ("辣 Mì cay" → "cay").
- * Cách quay về M5 (đã kiểm trên b7953de, vòng 4; chi tiết PLAN.md kwe-sua-3): (A, khuyên dùng) đổi KEYWORD_METHOD về
- * "M5" và sửa kèm 4 test: tests/tra-google.test.js (hằng; ca thật mặc định ra câu N6; tham số thứ 5 { products }) +
- * tests/kwe-sua-3.test.js (hằng) — chỉ đổi hằng thì 4 / 905 đỏ, đúng 4 test này; (B) git revert c9ddf82 caae2c0: xung
- * đột ở khối comment này, giữ comment nào cũng được, chỉ cần dòng hằng là "M5", rồi git add src/tra-google.js và
- * git revert --continue — npm test 903 / 903, build sạch, bundle có "M5", không có "N6". Nhanh nhất cho web: re-run
- * Deploy run 47360240042 (bản 0fdcf4e, chỉ tạm thời).
+ * Cách quay về M5 lúc đó (số của kwe-sua-3, đã kiểm trên b7953de; nay xem "Cách quay về N6 → M5" ở trên): (A) đổi
+ * KEYWORD_METHOD về "M5" và sửa kèm 4 test: tests/tra-google.test.js (hằng; ca thật mặc định ra câu N6; tham số thứ 5
+ * { products }) + tests/kwe-sua-3.test.js (hằng) — chỉ đổi hằng thì 4 / 905 đỏ; (B) git revert c9ddf82 caae2c0: xung đột
+ * ở khối comment này → giữ phần comment cũ (M5), sửa kèm CLAUDE.md, ghi PLAN.md "app dùng M5"
+ * (`git add src/tra-google.js; $env:GIT_EDITOR="true"; git revert --continue`) — npm test 903 / 903, build sạch, bundle có
+ * "M5", không có "N6". Nhanh nhất cho web lúc đó: re-run Deploy run 47360240042 (bản 0fdcf4e, chỉ tạm thời).
  * Trước đó (đợt kwe-sua-2 vòng 2 (luật chốt trước test-ocr/chup-mat-do/kwe-sua-2-luat.md L5, khung đo
  * kwe-sua-2-do.mjs --do 1 lần): M5 = K2 trên hàng đã bỏ chữ rác bao bì (CLOSE / OPEN, "made in + tên nước", chữ không
  * La-tinh, mảnh ≤ 3 chữ cái cạnh chữ không La-tinh) + mảnh logo ngắn viết hoa ở nửa trên ghép dọc đứng đầu câu. Đo trên
  * 60 ca: đạt chính 49/60, đạt đủ 18/36, số đo sai 4/36 (bằng K2), ca thật 3/3 (K2 2/3).
  * Trước nữa (đợt kwe-chu-to vòng 2): K2 = từ của 3 dòng chữ to nhất (giữ dấu, bỏ từ rác) + số đo ở cuối.
  * Rủi ro đã biết của M5: luật mảnh bỏ từ Việt ngắn ≤ 3 chữ cái cạnh chữ Hán / Hàn ("辣 Mì cay" → "cay").
- * K1–K6 dùng đường cũ (rowLineInfo + kMethods), M1–M6 dùng geoRows + mMethods, N1–N6 dùng geoRows + nMethods.
+ * K1–K6 dùng đường cũ (rowLineInfo + kMethods), M1–M6 dùng geoRows + mMethods, N1–N6 dùng geoRows + nMethods,
+ * N7 / N7a / N7b dùng geoRows + n7Methods (tham số brandKeys).
  */
-export const KEYWORD_METHOD = "N6";
+export const KEYWORD_METHOD = "N7b";
 
 export const GOOGLE_SEARCH_URL = "https://www.google.com/search?q=";
 /** Câu tra người dùng gõ: tối đa chừng này ký tự (như máy chủ MAX_Q_LEN). */
@@ -97,20 +133,93 @@ export function cleanUserQuery(s) {
 
 /**
  * Chữ OCR của máy chủ (items [{ text, poly, score }]) → { text, words, query }: text = chữ theo hàng (khung 1),
- * query = câu của cách KEYWORD_METHOD (câu giữ dấu, ≤ 8 từ, số đo cuối): N* → nMethods(t1, rIndex, geoRows(items),
- * { products }), M* → mMethods(t1, rIndex, geoRows(items)), K* → kMethods(t1, rIndex, hàng của rowLineInfo) như cũ;
- * words = các từ của query (tách dấu cách). Tham số thứ 4 `method` chỉ để test; tham số thứ 5 { products } = danh mục
- * app (chỉ N5 dùng; N6 không cần nên main.js không truyền).
+ * query = câu của cách KEYWORD_METHOD (câu giữ dấu, ≤ 8 từ, số đo cuối): N7* → n7Methods(t1, rIndex, geoRows(items),
+ * { brandKeys }), N khác → nMethods(t1, rIndex, geoRows(items), { products }), M* → mMethods(t1, rIndex,
+ * geoRows(items)), K* → kMethods(t1, rIndex, hàng của rowLineInfo) như cũ; words = các từ của query (tách dấu cách).
+ * Tham số thứ 4 `method` (main.js truyền KEYWORD_METHOD); tham số thứ 5: { brandKeys } = khóa của hang.json (loadBrandKeys;
+ * null / không có → N7* ra đúng câu N6), { products } = danh mục app (chỉ N5 dùng; main.js không truyền).
  * t1 = module public/chup-mat-do/t1.mjs, rIndex = buildRankIndex của src/front-rank.js (main.js: loadFrontSearch).
  */
-export function pickKeywords(t1, rIndex, items, method = KEYWORD_METHOD, { products } = {}) {
+export function pickKeywords(t1, rIndex, items, method = KEYWORD_METHOD, { products, brandKeys } = {}) {
   const list = Array.isArray(items) ? items : [];
   const rows = t1.rowLineInfo(t1.ocrItems([{ items: list }]));
-  const all = method.startsWith("N") ? nMethods(t1, rIndex, geoRows(list), { products })
-    : method.startsWith("M") ? mMethods(t1, rIndex, geoRows(list))
-      : kMethods(t1, rIndex, rows);
+  const all = method.startsWith("N7") ? n7Methods(t1, rIndex, geoRows(list), { brandKeys })
+    : method.startsWith("N") ? nMethods(t1, rIndex, geoRows(list), { products })
+      : method.startsWith("M") ? mMethods(t1, rIndex, geoRows(list))
+        : kMethods(t1, rIndex, rows);
   const query = all[method] ?? "";
   return { text: ocrText(rows), words: query ? query.split(" ") : [], query };
+}
+
+// ---- danh sách tên hãng (hang.json) cho N7b, đợt kwe-sua-4 vòng 4 ----
+
+/** Đường tương đối của danh sách hãng (sinh bằng test-ocr/chup-mat-do/xuat-hang.mjs). */
+export const HANG_PATH = "chup-mat-do/hang.json";
+/** Số khóa tối đa nhận (file thật 1.703 khóa; trần để file lạ / quá lớn không làm chậm máy). */
+export const BRAND_KEYS_MAX = 5000;
+/** Hết giờ tải hang.json (7 giây, bằng SEARCH_TIMEOUT_MS của tìm Open Food Facts): file ~24 KB (~10 KB gzip) cùng máy
+ *  với app, bắt đầu tải cùng lúc gửi ảnh tới máy chủ OCR (thường 1–15 giây) nên thường xong trước khi cần; mạng chậm thì
+ *  người dùng chờ thêm tối đa 7 giây tính từ lúc bắt đầu tải rồi app dùng N6 (không có hãng), không treo màn. */
+export const HANG_TIMEOUT_MS = 7000;
+const BRAND_KEY_RE = /^[a-z0-9]{3,64}$/;
+
+/**
+ * Địa chỉ hang.json tính theo trang (page = document.baseURI; bản build có base "./" nên phải tính theo trang, như
+ * pageUrl của src/front-search.js). Không có / sai base (node) → "./chup-mat-do/hang.json".
+ * Ví dụ: hangUrl("https://x.github.io/app/") → "https://x.github.io/app/chup-mat-do/hang.json"
+ */
+export function hangUrl(base) {
+  if (typeof base !== "string" || !base) return "./" + HANG_PATH;
+  try {
+    return new URL(HANG_PATH, base).href;
+  } catch {
+    return "./" + HANG_PATH;
+  }
+}
+
+/**
+ * JSON của hang.json → mảng khóa (bản sao) hoặc null. Đòi object có `keys` là mảng 1–5.000 phần tử, mỗi khóa là chuỗi
+ * chữ thường không dấu / số (a-z0-9), dài 3–64. Cách chọn: MỘT khóa sai là bỏ CẢ file (null → app dùng N6), không bỏ
+ * riêng mục sai: file do máy sinh, có khóa sai nghĩa là file hỏng / sai bản, nạp nửa vời thì câu tra khó đoán.
+ */
+export function parseBrandKeys(json) {
+  if (!json || typeof json !== "object" || Array.isArray(json)) return null;
+  const keys = json.keys;
+  if (!Array.isArray(keys) || keys.length === 0 || keys.length > BRAND_KEYS_MAX) return null;
+  for (const k of keys) if (typeof k !== "string" || !BRAND_KEY_RE.test(k)) return null;
+  return keys.slice();
+}
+
+/**
+ * Tải hang.json → mảng khóa (parseBrandKeys) hoặc null. KHÔNG bao giờ ném: lỗi mạng, HTTP khác 200, JSON hỏng, sai
+ * dạng, hết timeoutMs (kể cả lúc đọc thân, kể cả fetch không nghe signal), signal hủy, thiếu url, fetch không phải hàm
+ * → null (người gọi dùng N6). Không truyền fetch → fetch của trình duyệt.
+ */
+export async function loadBrandKeys({ url, fetch, signal, timeoutMs = HANG_TIMEOUT_MS } = {}) {
+  if (typeof url !== "string" || !url) return null;
+  const doFetch = fetch === undefined ? globalThis.fetch : fetch;
+  if (typeof doFetch !== "function") return null;
+  if (signal?.aborted) return null;
+  const ctrl = new AbortController();
+  let timer = null;
+  let onAbort = null;
+  // hết giờ / hủy: trả null ngay, không chờ fetch (fetch không nghe signal vẫn không treo)
+  const stop = new Promise((resolve) => {
+    timer = setTimeout(() => { ctrl.abort(); resolve(null); }, timeoutMs);
+    onAbort = () => { ctrl.abort(); resolve(null); };
+    signal?.addEventListener?.("abort", onAbort, { once: true });
+  });
+  const work = (async () => {
+    const res = await doFetch(url, { signal: ctrl.signal });
+    if (!res || res.status !== 200) return null;
+    return parseBrandKeys(await res.json());
+  })().catch(() => null);
+  try {
+    return await Promise.race([work, stop]);
+  } finally {
+    clearTimeout(timer);
+    signal?.removeEventListener?.("abort", onAbort);
+  }
 }
 
 // ---- lọc kết quả ----
