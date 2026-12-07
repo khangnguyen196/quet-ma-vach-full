@@ -770,7 +770,7 @@ export function mMethods(t1, rIndex, rows) {
 // Đợt kwe-sua-3: sửa M5 (app đang dùng) để không mất tên hãng. Luật chốt trước: test-ocr/chup-mat-do/kwe-sua-3-luat.md
 // (L4, commit 33bc7df), khung đo test-ocr/chup-mat-do/kwe-sua-3-do.mjs. Mọi cách xây trên M5 (làm sạch có luật mảnh,
 // logo theo khung, 3 dòng to nhất, số đo cuối). KHÔNG đổi M1–M6 / K* / E* ở trên. Vòng 2: --do (lệch luật 1) chọn N6,
-// app dùng N6 (KEYWORD_METHOD của src/tra-google.js).
+// app dùng N6 tới kwe-sua-4 vòng 4 (nay N7b, KEYWORD_METHOD của src/tra-google.js).
 // Không ghi cứng tên hãng / sản phẩm ở phần này (tests/kwe-sua-3.test.js đọc nguồn kiểm); hãng của N5 lấy từ danh mục.
 //
 // Ví dụ (dòng giả):
@@ -975,7 +975,7 @@ export function nMethods(t1, rIndex, rows, { products } = {}) {
 // Đợt kwe-sua-4 (đợt CUỐI chỉnh bộ rút từ khóa): N6 + DANH SÁCH TÊN HÃNG. Luật chốt trước:
 // test-ocr/chup-mat-do/kwe-sua-4-luat.md (commit e742bfd, mục (iii)), khung đo test-ocr/chup-mat-do/kwe-sua-4-do.mjs.
 // Danh sách hãng = mảng `keys` của public/chup-mat-do/hang.json (sinh bằng test-ocr/chup-mat-do/xuat-hang.mjs), truyền vào
-// làm tham số `brandKeys` (hàm thuần, không đọc file). KHÔNG đổi E* / K* / M* / N1–N6 ở trên; app vẫn dùng N6.
+// làm tham số `brandKeys` (hàm thuần, không đọc file). KHÔNG đổi E* / K* / M* / N1–N6 ở trên; app dùng N7b từ vòng 4 (KEYWORD_METHOD của src/tra-google.js).
 // Không ghi cứng tên hãng / sản phẩm ở phần này (tests/kwe-sua-4.test.js đọc nguồn kiểm).
 //
 // Ví dụ (chữ giả, khóa giả):

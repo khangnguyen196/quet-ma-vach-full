@@ -39,11 +39,14 @@ import { geoRows, kMethods, mMethods, n7Methods, nMethods, ocrText } from "./key
  *  tests/kwe-sua-3.test.js:360 và tests/kwe-sua-4.test.js:377 (hằng "N7b" → "N6"). Chỉ đổi hằng: npm test 951 / 955 (đỏ
  *  đúng 4 test này); sửa xong 955 / 955, build sạch. main.js GIỮ nạp hang.json (N6 bỏ qua brandKeys, chỉ tốn 1 lần tải
  *  ~24 KB khi chọn ảnh); gỡ loadGoogleBrands thì phải bỏ luật đọc nguồn trong tests/tra-google.test.js (= bỏ test), nên
- *  muốn gỡ hẳn thì dùng (B).
- *  (B) PowerShell: `$env:GIT_EDITOR="true"; git revert <sha feat> e39cf42` (sha feat = commit "feat(tra-google): app dùng
- *  N7b…", ghi ở PLAN.md kwe-sua-4 vòng 4; tìm: `git log --oneline --grep "app dùng N7b"`; revert feat TRƯỚC, rồi commit
- *  test e39cf42). Không xung đột; npm test 941 / 941 (như trước vòng 4), build sạch. Chỉ revert feat: 940 / 955 (15 test
- *  N7b đỏ). Có xung đột thì sửa file, `git add <file>; $env:GIT_EDITOR="true"; git revert --continue`.
+ *  muốn gỡ hẳn thì dùng (B). Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b (src/tra-google.js, src/keywords.js,
+ *  src/main.js, public/) và ghi PLAN.md "app quay về N6".
+ *  (B) PowerShell: `$env:GIT_EDITOR="true"; git revert 175e199 e39cf42` (175e199 = commit "feat(tra-google): app dùng
+ *  N7b…"; lên main kiểu fast-forward nên sha giữ nguyên; kiểm lại: `git log --oneline --grep "app dùng N7b"`; revert feat
+ *  TRƯỚC, rồi commit test e39cf42). Không xung đột; npm test 941 / 941 (như trước vòng 4), build sạch. Chỉ revert feat:
+ *  940 / 955 (15 test N7b đỏ). Có xung đột thì sửa file, `git add <file>; $env:GIT_EDITOR="true"; git revert --continue`.
+ *  Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b (src/tra-google.js, src/keywords.js, src/main.js, public/) và ghi
+ *  PLAN.md "app quay về N6".
  * Cách quay về N6 → M5 (CHỈ sau khi đã về N6 ở trên): (A) đổi KEYWORD_METHOD về "M5" và sửa kèm test (danh sách đủ ở PLAN.md
  * kwe-sua-3 + kwe-sua-4 vòng 3); (B) `git revert c9ddf82 caae2c0`: xung đột ở khối comment này → giữ phần comment cũ (M5),
  * sửa kèm dòng src/tra-google.js của CLAUDE.md, ghi PLAN.md "app dùng M5", dòng hằng là "M5", rồi
