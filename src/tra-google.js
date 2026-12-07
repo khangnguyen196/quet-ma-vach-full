@@ -38,7 +38,8 @@ import { geoRows, kMethods, mMethods, n7Methods, nMethods, ocrText } from "./key
  *  (A, khuyên dùng) đổi KEYWORD_METHOD về "N6" và sửa kèm 4 test: tests/tra-google.test.js:206 (hằng "N7b" → "N6"),
  *  tests/tra-google.test.js:439 (`[undefined, tg.KEYWORD_METHOD, "N7b"]` → `["N7b"]`: test câu N7b truyền rõ "N7b"),
  *  tests/kwe-sua-3.test.js:360 và tests/kwe-sua-4.test.js:377 (hằng "N7b" → "N6"). Chỉ đổi hằng: npm test 951 / 955 (đỏ
- *  đúng 4 test này); sửa xong 955 / 955, build sạch, bundle có "N6" không có "N7b". main.js GIỮ nạp hang.json (N6 bỏ qua
+ *  đúng 4 test này); sửa xong 955 / 955, build sạch, bundle có chuỗi "N6" (hằng), không có chuỗi "N7b" trong ngoặc kép
+ *  (tên khóa N7b của n7Methods vẫn còn vì (A) giữ code N7b). main.js GIỮ nạp hang.json (N6 bỏ qua
  *  brandKeys, chỉ tốn 1 lần tải ~24 KB khi chọn ảnh); gỡ loadGoogleBrands thì phải bỏ luật đọc nguồn trong
  *  tests/tra-google.test.js (= bỏ test), nên muốn gỡ hẳn thì dùng (B). Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b
  *  (src/tra-google.js, src/keywords.js, src/main.js, public/) và 2 dòng comment src/keywords.js đang nói app dùng N7b
