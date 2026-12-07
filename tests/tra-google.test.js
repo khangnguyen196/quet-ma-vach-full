@@ -861,11 +861,14 @@ function googleBrandsViolations(src) {
   const calls = uses.filter((m) => /^loadGoogleBrands\s*\(/.test(code.slice(m.index)));
   if (calls.length !== 1) out.push(`loadGoogleBrands( phải được gọi đúng 1 lần (ngoài khai báo), thấy ${calls.length}`);
   const h = /\bgoogleFile\.addEventListener\(\s*["']change["']/.exec(code);
+  let range = null; // [mở, đóng] của thân handler googleFile "change" + vị trí pickKeywords( đầu tiên trong thân (-1: không có)
   if (!h) out.push('main.js phải có googleFile.addEventListener("change", …)');
   else {
     const open = code.indexOf("{", h.index + h[0].length);
     const body = blockFrom(code, h.index + h[0].length);
     const end = open + body.length;
+    const pk0 = body.search(/\bpickKeywords\s*\(/);
+    range = { open, end, pick: pk0 < 0 ? -1 : open + pk0 };
     const inBody = calls.filter((m) => m.index > open && m.index < end);
     if (calls.length && inBody.length !== calls.length) out.push("loadGoogleBrands( chỉ được gọi trong handler googleFile \"change\"");
     if (inBody.length) {
@@ -884,6 +887,13 @@ function googleBrandsViolations(src) {
     const rest = code.slice(m.index + m[0].length).trimStart();
     if (!/^if\s*\(\s*stale\s*\(\s*\)\s*\)\s*return\s*;/.test(rest)) {
       out.push("ngay sau `await brandsP` phải là `if (stale()) return;` (lượt cũ không được vẽ đè)");
+    }
+    // Vòng 6: `await brandsP` phải nằm trong handler googleFile "change" (handler có pickKeywords() và đứng TRƯỚC
+    // pickKeywords( đầu tiên của handler đó (câu tra phải dùng danh sách hãng đã chờ xong).
+    if (range && (m.index < range.open || m.index > range.end)) {
+      out.push("`await brandsP` phải nằm trong handler googleFile \"change\" (cùng handler có pickKeywords()");
+    } else if (range && (range.pick < 0 || m.index > range.pick)) {
+      out.push("`await brandsP` phải đứng TRƯỚC pickKeywords( của handler googleFile \"change\"");
     }
   }
   const picks = [...code.matchAll(/\bpickKeywords\s*\(/g)];
@@ -926,11 +936,23 @@ describe("main.js: nạp hang.json (loadGoogleBrands) đúng 1 chỗ, pickKeywor
       ["gọi SAU pickKeywords(", build([okInner[0], okInner[4], okInner[1], okInner[2]])],
       ["không có khai báo", show + handler(okInner.join("\n"))],
       ["lời gọi pickKeywords thứ hai thiếu brandKeys", build(okInner, "const k2 = pickKeywords(a, b, c);\n")],
-      ["không kiểm stale() sau await brandsP", build(okInner.filter((l) => l !== "if (stale()) return;"))],
-      ["kiểm stale() đứng sau pickKeywords(", build([okInner[0], okInner[1], okInner[2], okInner[4], okInner[3]])],
-      ["không có await brandsP", build(okInner.filter((l) => !l.includes("await brandsP")))],
-      ["câu kế tiếp sau await brandsP là câu khác", build([okInner[0], okInner[1], okInner[2], "sayGoogle(\"x\");", ...okInner.slice(3)])],
     ]) assert.notDeepEqual(googleBrandsViolations(code), [], label);
+    // Mẫu sai của luật `await brandsP` (vòng 5 + 6): kiểm đúng CÂU LỖI, không chỉ "có lỗi".
+    const STALE = "ngay sau `await brandsP` phải là `if (stale()) return;`";
+    const noStale = okInner.filter((l) => l !== "if (stale()) return;" && !l.includes("await brandsP"));
+    for (const [label, code, want] of [
+      ["không kiểm stale() sau await brandsP", build(okInner.filter((l) => l !== "if (stale()) return;")), STALE],
+      ["kiểm stale() đứng sau pickKeywords(", build([okInner[0], okInner[1], okInner[2], okInner[4], okInner[3]]), STALE],
+      ["không có await brandsP", build(okInner.filter((l) => !l.includes("await brandsP"))), "main.js phải có `await brandsP;`"],
+      ["câu kế tiếp sau await brandsP là câu khác", build([okInner[0], okInner[1], okInner[2], "sayGoogle(\"x\");", ...okInner.slice(3)]), STALE],
+      ["await brandsP (kèm kiểm stale) đứng SAU pickKeywords(", build([okInner[0], okInner[1], okInner[4], okInner[2], okInner[3]]),
+        "`await brandsP` phải đứng TRƯỚC pickKeywords( của handler googleFile"],
+      ["await brandsP nằm ngoài handler googleFile \"change\"", build(noStale, "async function late() {\nconst brandKeys = await brandsP;\nif (stale()) return;\n}\n"),
+        "`await brandsP` phải nằm trong handler googleFile \"change\""],
+    ]) {
+      const v = googleBrandsViolations(code);
+      assert.ok(v.some((s) => s.includes(want)), `${label}: thiếu câu lỗi "${want}", thấy ${JSON.stringify(v)}`);
+    }
     // Mẫu đúng: dòng trống + comment giữa `await brandsP` và dòng kiểm vẫn đạt.
     const okGap = [okInner[0], okInner[1], okInner[2], "", "// chờ xong hãng", okInner[3], okInner[4]];
     assert.deepEqual(googleBrandsViolations(build(okGap)), []);
