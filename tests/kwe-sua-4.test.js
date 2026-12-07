@@ -132,8 +132,9 @@ describe("xuat-hang: lọc khóa trên danh sách GIẢ nhỏ", () => {
     const h = buildHang(fake, []);
     assert.deepEqual(h.keys, ["acme", "coop", "coopselect", "namduong", "zetafoods"]);
     assert.equal(h.status("Ab"), "ngan");
-    assert.equal(h.status("Tea"), "motTuNgan");
-    assert.equal(h.status("the"), "motTuNgan");
+    // lệch luật 1 đổi tên luật 2 'motTuNgan' → 'itChuCai' (2': mọi khóa < 4 chữ cái)
+    assert.equal(h.status("Tea"), "itChuCai");
+    assert.equal(h.status("the"), "itChuCai");
     assert.equal(h.status("TNHH"), "khongPhaiHang");
     assert.equal(h.status("Viet Nam"), "tenNuoc");
     assert.equal(h.status("Gold"), "tuChung"); // có trong tên sp của hãng khác ('Gold milk' của Acme)
@@ -180,12 +181,37 @@ describe("5 ca thật qua N7* (hang.json thật)", () => {
   test("cụm hãng (n7BrandWords): theo thứ tự đọc; N7b chỉ 1 cụm", () => {
     const bw = (items, opts = {}) => kw.n7BrandWords(t1, rIndex, geo(items), { brandKeys: KEYS, ...opts });
     assert.deepEqual(bw(ITEMS.namduong), ["NamDuong"]);
-    assert.deepEqual(bw(ITEMS.coop), ["COOP", "Select"]);
+    // lệch luật 1: 'select' bị luật 8 (từ tiếng Anh thường) lọc nên cụm hãng Co.op chỉ còn 'COOP' (trước: ["COOP", "Select"])
+    assert.deepEqual(bw(ITEMS.coop), ["COOP"]);
     assert.deepEqual(bw(ITEMS.coop, { maxClusters: 1 }), ["COOP"]);
     assert.deepEqual(bw(ITEMS.vinamilk1l), ["Vinamilk"]);
     assert.deepEqual(bw(ITEMS.vinamilkHop), ["VINAMILK"]);
     assert.deepEqual(bw(ITEMS.chorokwon), []);
     assert.deepEqual(kw.n7BrandWords(t1, rIndex, geo(ITEMS.coop)), []);
+  });
+});
+
+describe("lệch luật 2: bỏ dấu \\ ở dòng IT DUONG không đổi câu (fixture Vinamilk 1L)", () => {
+  const BS = String.fromCharCode(92);
+  const NEW_LINE = 'IT DUONG" 1lit';
+  /** Mọi cách K1–K6, M1–M6, N1–N6, N7, N7a, N7b của một bộ khung. */
+  const allQueries = (items) => ({
+    ...kw.kMethods(t1, rIndex, t1.rowLineInfo(t1.ocrItems([{ items }]))),
+    ...kw.mMethods(t1, rIndex, geo(items)),
+    ...kw.nMethods(t1, rIndex, geo(items), { products }),
+    ...N7(items),
+  });
+  /** Bản sao đổi ngược dòng IT DUONG (chèn `ins` trước dấu nháy kép). */
+  const withLine = (ins) => ITEMS.vinamilk1l.map((i) => (i.text === NEW_LINE ? { ...i, text: `IT DUONG${ins}" 1lit` } : i));
+  test("mọi cách ra câu trùng nhau giữa fixture mới và bản sao có \\; N6 = câu điện thoại", () => {
+    assert.equal(ITEMS.vinamilk1l.filter((i) => i.text === NEW_LINE).length, 1);
+    const now = allQueries(ITEMS.vinamilk1l);
+    const old = allQueries(withLine(BS));
+    assert.deepEqual(Object.keys(now), [
+      "K1", "K2", "K3", "K4", "K5", "K6", "M1", "M2", "M3", "M4", "M5", "M6", "N1", "N2", "N3", "N4", "N5", "N6", "N7", "N7a", "N7b",
+    ]);
+    assert.deepEqual(old, now);
+    assert.equal(now.N6, "EST SÜA TUOI Vinamilk DUONG TIÉT TRUNG 1l");
   });
 });
 
