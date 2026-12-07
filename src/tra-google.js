@@ -33,7 +33,7 @@ import { geoRows, kMethods, mMethods, n7Methods, nMethods, ocrText } from "./key
  * 'NHIEN' / 'CHANH', Mộc Châu 8936012061321 lặp hãng 'MOCCHAU MILK MÔC CHÂU' mất 'DUNG'). Theo luật, bản ẩn chỉ báo.
  * hang.json (1.703 khóa, ~24 KB) nạp lười ở màn Tra Google (main.js loadGoogleBrands), không lưu sẵn trong service
  * worker; lỗi / hết giờ (HANG_TIMEOUT_MS) → brandKeys null → n7Methods ra đúng câu N6.
- * Cách quay về N7b → N6 (chạy thật lại ở kwe-sua-4 vòng 6 trên HEAD cuối của nhánh, trong worktree tạm ở scratchpad,
+ * Cách quay về N7b → N6 (chạy thật lại ở kwe-sua-4 vòng 7 trên HEAD cuối của nhánh, trong worktree tạm ở scratchpad,
  * đã gỡ):
  *  (A, khuyên dùng) đổi KEYWORD_METHOD về "N6" và sửa kèm 4 test: tests/tra-google.test.js:206 (hằng "N7b" → "N6"),
  *  tests/tra-google.test.js:439 (`[undefined, tg.KEYWORD_METHOD, "N7b"]` → `["N7b"]`: test câu N7b truyền rõ "N7b"),
@@ -44,14 +44,19 @@ import { geoRows, kMethods, mMethods, n7Methods, nMethods, ocrText } from "./key
  *  tests/tra-google.test.js (= bỏ test), nên muốn gỡ hẳn thì dùng (B). Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b
  *  (src/tra-google.js, src/keywords.js, src/main.js, public/) và 2 dòng comment src/keywords.js đang nói app dùng N7b
  *  (dòng 773 và 978), ghi PLAN.md "app quay về N6".
- *  (B) PowerShell (mới tới cũ: 2 commit luật đọc nguồn brandsP 468bbf4 (vòng 6) + b6d3e55 (vòng 5), rồi feat 175e199
- *  "feat(tra-google): app dùng N7b…", rồi test e39cf42; lên main kiểu fast-forward nên sha giữ nguyên; kiểm lại:
- *  `git log --oneline 8a625cd.. -- src/main.js tests/tra-google.test.js` phải ra đúng 4 commit này; ra thêm commit mới hơn
- *  thì lệnh dưới chưa đủ, phải xét lại):
- *    `$env:GIT_EDITOR="true"; git revert 468bbf4 b6d3e55 175e199 e39cf42`
- *  → 2 commit revert đầu tạo được, dừng ở 175e199 vì XUNG ĐỘT ở src/tra-google.js, đúng 1 khối: khối comment này (trên
- *  KEYWORD_METHOD). Gỡ: lấy nguyên bản src/tra-google.js trước 175e199 (sau 175e199 chỉ có commit sửa comment), rồi
- *  chạy tiếp (revert e39cf42 tự xong, không xung đột):
+ *  (B) PowerShell (mới tới cũ: docs e201478 (vòng 7, chỉ sửa câu lỗi + comment trong tests/tra-google.test.js, kèm
+ *  CLAUDE.md / PLAN.md), 2 commit luật đọc nguồn brandsP 468bbf4 (vòng 6) + b6d3e55 (vòng 5), rồi feat 175e199
+ *  "feat(tra-google): app dùng N7b…", rồi test e39cf42; lên main kiểu fast-forward nên sha giữ nguyên). Kiểm trước:
+ *  `git log --oneline 8a625cd.. -- src/main.js tests/tra-google.test.js` phải ra đúng 5 commit 468bbf4, b6d3e55, 175e199,
+ *  e39cf42, e201478 (e201478 chỉ sửa câu lỗi + comment trong test); có commit khác nữa thì xem lại trước khi chạy lệnh
+ *  revert:
+ *    `$env:GIT_EDITOR="true"; git revert e201478 468bbf4 b6d3e55 175e199 e39cf42`
+ *  → dừng ở e201478 vì XUNG ĐỘT ở CLAUDE.md và PLAN.md (e201478 cũng sửa 2 file này, commit docs sau đó sửa lại). Gỡ
+ *  bằng giữ tài liệu hiện tại (phần test của e201478 đã được revert sẵn), rồi chạy tiếp:
+ *    `git checkout HEAD -- CLAUDE.md PLAN.md; $env:GIT_EDITOR="true"; git revert --continue`
+ *  → 2 commit revert tiếp (468bbf4, b6d3e55) tạo được, dừng ở 175e199 vì XUNG ĐỘT ở src/tra-google.js, đúng 1 khối: khối
+ *  comment này (trên KEYWORD_METHOD). Gỡ: lấy nguyên bản src/tra-google.js trước 175e199 (sau 175e199 chỉ có commit sửa
+ *  comment), rồi chạy tiếp (revert e39cf42 tự xong, không xung đột):
  *    `git checkout --theirs src/tra-google.js; git add src/tra-google.js; $env:GIT_EDITOR="true"; git revert --continue`
  *  Kết quả: src/main.js, src/tra-google.js, tests/tra-google.test.js trùng bản main trước kwe-sua-4 (8a625cd); npm test
  *  941 / 941, build sạch, bundle có "N6" không có "N7b", dist/sw.js không có "hang.json". Sửa kèm các dòng CLAUDE.md
