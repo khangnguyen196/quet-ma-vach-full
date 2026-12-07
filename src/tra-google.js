@@ -33,20 +33,29 @@ import { geoRows, kMethods, mMethods, n7Methods, nMethods, ocrText } from "./key
  * 'NHIEN' / 'CHANH', Mộc Châu 8936012061321 lặp hãng 'MOCCHAU MILK MÔC CHÂU' mất 'DUNG'). Theo luật, bản ẩn chỉ báo.
  * hang.json (1.703 khóa, ~24 KB) nạp lười ở màn Tra Google (main.js loadGoogleBrands), không lưu sẵn trong service
  * worker; lỗi / hết giờ (HANG_TIMEOUT_MS) → brandKeys null → n7Methods ra đúng câu N6.
- * Cách quay về N7b → N6 (đã chạy thật ở kwe-sua-4 vòng 4 trong worktree tách riêng ở scratchpad, đã gỡ):
+ * Cách quay về N7b → N6 (chạy thật lại ở kwe-sua-4 vòng 6 trên HEAD cuối của nhánh, trong worktree tạm ở scratchpad,
+ * đã gỡ):
  *  (A, khuyên dùng) đổi KEYWORD_METHOD về "N6" và sửa kèm 4 test: tests/tra-google.test.js:206 (hằng "N7b" → "N6"),
  *  tests/tra-google.test.js:439 (`[undefined, tg.KEYWORD_METHOD, "N7b"]` → `["N7b"]`: test câu N7b truyền rõ "N7b"),
  *  tests/kwe-sua-3.test.js:360 và tests/kwe-sua-4.test.js:377 (hằng "N7b" → "N6"). Chỉ đổi hằng: npm test 951 / 955 (đỏ
- *  đúng 4 test này); sửa xong 955 / 955, build sạch. main.js GIỮ nạp hang.json (N6 bỏ qua brandKeys, chỉ tốn 1 lần tải
- *  ~24 KB khi chọn ảnh); gỡ loadGoogleBrands thì phải bỏ luật đọc nguồn trong tests/tra-google.test.js (= bỏ test), nên
- *  muốn gỡ hẳn thì dùng (B). Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b (src/tra-google.js, src/keywords.js,
- *  src/main.js, public/) và ghi PLAN.md "app quay về N6".
- *  (B) PowerShell: `$env:GIT_EDITOR="true"; git revert 175e199 e39cf42` (175e199 = commit "feat(tra-google): app dùng
- *  N7b…"; lên main kiểu fast-forward nên sha giữ nguyên; kiểm lại: `git log --oneline --grep "app dùng N7b"`; revert feat
- *  TRƯỚC, rồi commit test e39cf42). Không xung đột; npm test 941 / 941 (như trước vòng 4), build sạch. Chỉ revert feat:
- *  940 / 955 (15 test N7b đỏ). Có xung đột thì sửa file, `git add <file>; $env:GIT_EDITOR="true"; git revert --continue`.
- *  Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b (src/tra-google.js, src/keywords.js, src/main.js, public/) và ghi
- *  PLAN.md "app quay về N6".
+ *  đúng 4 test này); sửa xong 955 / 955, build sạch, bundle có "N6" không có "N7b". main.js GIỮ nạp hang.json (N6 bỏ qua
+ *  brandKeys, chỉ tốn 1 lần tải ~24 KB khi chọn ảnh); gỡ loadGoogleBrands thì phải bỏ luật đọc nguồn trong
+ *  tests/tra-google.test.js (= bỏ test), nên muốn gỡ hẳn thì dùng (B). Sửa kèm các dòng CLAUDE.md đang nói app dùng N7b
+ *  (src/tra-google.js, src/keywords.js, src/main.js, public/) và 2 dòng comment src/keywords.js đang nói app dùng N7b
+ *  (dòng 773 và 978), ghi PLAN.md "app quay về N6".
+ *  (B) PowerShell (mới tới cũ: 2 commit luật đọc nguồn brandsP 468bbf4 (vòng 6) + b6d3e55 (vòng 5), rồi feat 175e199
+ *  "feat(tra-google): app dùng N7b…", rồi test e39cf42; lên main kiểu fast-forward nên sha giữ nguyên; kiểm lại:
+ *  `git log --oneline 8a625cd.. -- src/main.js tests/tra-google.test.js` phải ra đúng 4 commit này; ra thêm commit mới hơn
+ *  thì lệnh dưới chưa đủ, phải xét lại):
+ *    `$env:GIT_EDITOR="true"; git revert 468bbf4 b6d3e55 175e199 e39cf42`
+ *  → 2 commit revert đầu tạo được, dừng ở 175e199 vì XUNG ĐỘT ở src/tra-google.js, đúng 1 khối: khối comment này (trên
+ *  KEYWORD_METHOD). Gỡ: lấy nguyên bản src/tra-google.js trước 175e199 (sau 175e199 chỉ có commit sửa comment), rồi
+ *  chạy tiếp (revert e39cf42 tự xong, không xung đột):
+ *    `git checkout --theirs src/tra-google.js; git add src/tra-google.js; $env:GIT_EDITOR="true"; git revert --continue`
+ *  Kết quả: src/main.js, src/tra-google.js, tests/tra-google.test.js trùng bản main trước kwe-sua-4 (8a625cd); npm test
+ *  941 / 941, build sạch, bundle có "N6" không có "N7b", dist/sw.js không có "hang.json". Sửa kèm các dòng CLAUDE.md
+ *  đang nói app dùng N7b (src/tra-google.js, src/keywords.js, src/main.js, public/) và 2 dòng comment src/keywords.js
+ *  đang nói app dùng N7b (dòng 773 và 978; revert không gỡ 2 dòng này), ghi PLAN.md "app quay về N6".
  * Cách quay về N6 → M5 (CHỈ sau khi đã về N6 ở trên): (A) đổi KEYWORD_METHOD về "M5" và sửa kèm test (danh sách đủ ở PLAN.md
  * kwe-sua-3 + kwe-sua-4 vòng 3); (B) `git revert c9ddf82 caae2c0`: xung đột ở khối comment này → giữ phần comment cũ (M5),
  * sửa kèm dòng src/tra-google.js của CLAUDE.md, ghi PLAN.md "app dùng M5", dòng hằng là "M5", rồi
