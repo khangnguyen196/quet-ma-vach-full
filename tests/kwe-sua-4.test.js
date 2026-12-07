@@ -373,8 +373,8 @@ describe("không có hang → N7* = N6; hàm cũ không đổi; KEYWORD_METHOD",
       }, OLD[name]);
     });
   }
-  test("app vẫn dùng N6 (vòng 1 không nối N7* vào app)", () => {
-    assert.equal(KEYWORD_METHOD, "N6");
+  test("app dùng N7b (vòng 4)", () => {
+    assert.equal(KEYWORD_METHOD, "N7b");
   });
 });
 

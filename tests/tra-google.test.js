@@ -190,7 +190,9 @@ describe("cleanItems (lọc lại kết quả máy chủ)", () => {
 // Các đầu vào cũ dưới đây không có chữ rác bao bì / logo nên M5 ra ĐÚNG câu K2 (test giữ phép so K2, thêm phép so M5).
 // Đợt kwe-sua-3 vòng 2: app đổi từ M5 sang N6 (lệch luật 1 của test-ocr/chup-mat-do/kwe-sua-3-luat.md, --do 1 lần chọn
 // N6). Test M5 cũ giữ bằng tham số method "M5"; câu mặc định so với nMethods(...).N6.
-describe("pickKeywords (đúng cách KEYWORD_METHOD = N6 của src/keywords.js; M5 qua tham số method)", () => {
+// Đợt kwe-sua-4 vòng 4: KEYWORD_METHOD = N7b; KHÔNG truyền brandKeys (hoặc null: hang.json lỗi) thì N7b = N6 nên các
+// test mặc định dưới đây giữ nguyên câu N6. Câu N7b có danh sách hãng: describe "pickKeywords N7b + hang.json" phía sau.
+describe("pickKeywords (KEYWORD_METHOD = N7b, không có brandKeys → câu N6 của src/keywords.js; M5 qua tham số method)", () => {
   const items = [
     { text: "OMACHI", poly: [[10, 10], [410, 10], [410, 50], [10, 50]], score: 0.99 },
     { text: "Mì khoai tây xyzqw", poly: [[10, 70], [410, 70], [410, 110], [10, 110]], score: 0.98 },
@@ -200,8 +202,8 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = N6 của src/keywords.js; 
   const m5 = (it) => kw.mMethods(t1, rIndex, kw.geoRows(it)).M5;
   const n6 = (it) => kw.nMethods(t1, rIndex, kw.geoRows(it)).N6;
   const fixture = (name) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(`./fixtures/${name}`, import.meta.url)), "utf8"));
-  test("hằng KEYWORD_METHOD = N6 (đợt kwe-sua-3; trước M5)", () => {
-    assert.equal(tg.KEYWORD_METHOD, "N6");
+  test("hằng KEYWORD_METHOD = N7b (đợt kwe-sua-4 vòng 4; trước N6 (kwe-sua-3), M5)", () => {
+    assert.equal(tg.KEYWORD_METHOD, "N7b");
   });
   test("3 ca thật (fixture): pickKeywords(…, \"M5\") ra đúng câu M5 (khác K2 ở Chorokwon / Co.op)", () => {
     const want = {
@@ -324,6 +326,146 @@ describe("pickKeywords (đúng cách KEYWORD_METHOD = N6 của src/keywords.js; 
       };
       assert.throws(() => check(gated), assert.AssertionError);
     });
+  });
+});
+
+// ---- Đợt kwe-sua-4 vòng 4: nạp lười public/chup-mat-do/hang.json + pickKeywords N7b ----
+// --do (1 lần, commit 924889a) chọn N7b theo luật chốt trước test-ocr/chup-mat-do/kwe-sua-4-luat.md (iv). App nạp
+// hang.json lười ở màn Tra Google (main.js loadGoogleBrands); lỗi / hết giờ → brandKeys null → N7b = N6.
+const readJson = (rel) => JSON.parse(fs.readFileSync(fileURLToPath(new URL(rel, import.meta.url)), "utf8"));
+const HANG = readJson("../public/chup-mat-do/hang.json");
+const HANG_KEYS = HANG.keys;
+
+describe("hangUrl + parseBrandKeys + loadBrandKeys (hang.json, kwe-sua-4 vòng 4)", () => {
+  const PATH = "chup-mat-do/hang.json";
+  test("hangUrl: tính theo trang (bản build base \"./\"), có đường con; không có / sai base → đường tương đối", () => {
+    assert.equal(tg.hangUrl("https://x.github.io/quet-ma-vach-full/"), `https://x.github.io/quet-ma-vach-full/${PATH}`);
+    assert.equal(tg.hangUrl("https://x.github.io/quet-ma-vach-full/index.html?a=1#b"), `https://x.github.io/quet-ma-vach-full/${PATH}`);
+    assert.equal(tg.hangUrl("https://x.example/a/b/c/"), `https://x.example/a/b/c/${PATH}`);
+    assert.equal(tg.hangUrl("http://localhost:4173/"), `http://localhost:4173/${PATH}`);
+    for (const bad of [undefined, null, "", 5, "khong-phai-url"]) assert.equal(tg.hangUrl(bad), `./${PATH}`, String(bad));
+  });
+
+  test("parseBrandKeys: hang.json thật → đúng mảng keys (1.703 khóa), trả bản sao", () => {
+    const keys = tg.parseBrandKeys(HANG);
+    assert.equal(keys.length, 1703);
+    assert.deepEqual(keys, HANG_KEYS);
+    assert.notEqual(keys, HANG_KEYS);
+    assert.deepEqual(tg.parseBrandKeys({ keys: ["abc", "zeta9", "a".repeat(64)] }), ["abc", "zeta9", "a".repeat(64)]);
+  });
+  test("parseBrandKeys: sai dạng → null (không phải object, thiếu keys, keys không phải mảng, mảng rỗng)", () => {
+    for (const v of [null, undefined, "x", 5, ["abc"], {}, { keys: "abc" }, { keys: { a: 1 } }, { keys: null }, { keys: [] }]) {
+      assert.equal(tg.parseBrandKeys(v), null, JSON.stringify(v));
+    }
+  });
+  test("parseBrandKeys: MỘT khóa sai là cả file bị bỏ (null, app dùng N6), không bỏ riêng mục sai", () => {
+    for (const bad of ["Acme", "dương", "ab", "a".repeat(65), "acme foods", "acme-foods", "", 5, null, { k: 1 }]) {
+      assert.equal(tg.parseBrandKeys({ keys: ["abc", bad, "zeta"] }), null, JSON.stringify(bad));
+    }
+  });
+  test("parseBrandKeys: tối đa 5.000 khóa (5.001 → null)", () => {
+    const many = (n) => Array.from({ length: n }, (_, i) => `key${i}`);
+    assert.equal(tg.BRAND_KEYS_MAX, 5000);
+    assert.equal(tg.parseBrandKeys({ keys: many(5000) }).length, 5000);
+    assert.equal(tg.parseBrandKeys({ keys: many(5001) }), null);
+  });
+
+  const URL_HANG = `https://x.github.io/app/${PATH}`;
+  test("loadBrandKeys: 200 đúng dạng → khóa; gọi fetch đúng 1 lần, đúng url", async () => {
+    const fetch = fakeFetch({ body: HANG });
+    const keys = await tg.loadBrandKeys({ url: URL_HANG, fetch });
+    assert.deepEqual(keys, HANG_KEYS);
+    assert.equal(fetch.calls.length, 1);
+    assert.equal(fetch.calls[0].url, URL_HANG);
+    assert.ok(fetch.calls[0].init?.signal, "có signal để hết giờ / hủy");
+  });
+  test("loadBrandKeys: 404 / 500 / fetch ném / JSON hỏng / sai dạng → null, không ném", async () => {
+    for (const reply of [
+      { status: 404, body: { detail: "x" } }, { status: 500, body: HANG }, { status: 203, body: HANG },
+      new TypeError("Failed to fetch"), { body: "{khong-phai-json" }, { body: { keys: "abc" } }, { body: { keys: ["Acme"] } },
+    ]) {
+      const fetch = fakeFetch(reply);
+      await assert.doesNotReject(async () => {
+        assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch }), null, String(reply?.status ?? reply));
+      });
+      assert.equal(fetch.calls.length, 1);
+    }
+  });
+  test("loadBrandKeys: hết giờ (fetch treo, kể cả fetch bỏ qua signal; đọc thân treo) → null", async () => {
+    assert.equal(tg.HANG_TIMEOUT_MS, 7000);
+    const hang = (url, init) => new Promise((_, reject) => {
+      init.signal.addEventListener("abort", () => reject(new DOMException("Aborted", "AbortError")));
+    });
+    assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch: fakeFetch(hang), timeoutMs: 30 }), null);
+    const deaf = () => new Promise(() => {}); // không bao giờ trả, không nghe signal
+    assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch: deaf, timeoutMs: 30 }), null);
+    const slowBody = async () => ({ status: 200, json: () => new Promise(() => {}) });
+    assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch: slowBody, timeoutMs: 30 }), null);
+  });
+  test("loadBrandKeys: signal hủy (trước / giữa chừng) → null; thiếu url / fetch không phải hàm → null, không gọi mạng", async () => {
+    const pre = new AbortController();
+    pre.abort();
+    const f0 = fakeFetch({ body: HANG });
+    assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch: f0, signal: pre.signal }), null);
+    assert.equal(f0.calls.length, 0);
+    const ctrl = new AbortController();
+    const deaf = () => new Promise(() => {});
+    const p = tg.loadBrandKeys({ url: URL_HANG, fetch: deaf, signal: ctrl.signal, timeoutMs: 60000 });
+    ctrl.abort();
+    assert.equal(await p, null);
+    const f1 = fakeFetch({ body: HANG });
+    for (const url of [undefined, "", 5]) assert.equal(await tg.loadBrandKeys({ url, fetch: f1 }), null);
+    assert.equal(f1.calls.length, 0);
+    assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch: null }), null);
+    assert.equal(await tg.loadBrandKeys({ url: URL_HANG, fetch: () => { throw new Error("x"); } }), null);
+    assert.equal(await tg.loadBrandKeys(), null);
+  });
+});
+
+describe("pickKeywords N7b + hang.json (5 ca thật, câu của --do kwe-sua-4)", () => {
+  const items = (name) => readJson(`./fixtures/${name}`).items;
+  const n6 = (it) => kw.nMethods(t1, rIndex, kw.geoRows(it)).N6;
+  /** [fixture, câu N7b của --do (PLAN.md kwe-sua-4 vòng 3), câu N6 (không có hãng)] */
+  const REAL = {
+    namduong: ["kwe4-namduong-phone-dung-tay.json", "NamDuong DÂM DÃC SAT OSUNG 500ml", "DÂM DÃC SAT OSUNG 500ml"],
+    coop: ["kwe3-coop-phone-dung-tay.json", "COOP Select IODIZES REFINED SEA SALT", "COOP Select Mui Bin Tinh Sãy IODIZES REFINED"],
+    vinamilk1l: ["kwe4-vinamilk-1l-phone-dung-tay.json", "Vinamilk SÜA TUOI DUONG TIÉT TRUNG 1l", "EST SÜA TUOI Vinamilk DUONG TIÉT TRUNG 1l"],
+    vinamilkHop: ["kwe4-vinamilk-hop-cu-phone-dung-tay.json", "VINAMILK Tuoi Sña KHÓNG", "VINAMILK Tuoi Sña KHÓNG"],
+    chorokwon: ["kwe3-chorokwon-phone-dung-tay.json", "CHO LOC WON TEA", "CHO LOC WON TEA"],
+  };
+  test("mặc định + { brandKeys: hang.json } → đúng câu N7b của --do (= n7Methods(...).N7b)", () => {
+    for (const [name, [file, want]] of Object.entries(REAL)) {
+      const it = items(file);
+      for (const method of [undefined, tg.KEYWORD_METHOD, "N7b"]) {
+        const k = tg.pickKeywords(t1, rIndex, it, method, { brandKeys: HANG_KEYS });
+        assert.equal(k.query, want, `${name} ${method}`);
+        assert.deepEqual(k.words, want.split(" "), name);
+        assert.equal(k.text, tg.pickKeywords(t1, rIndex, it, "M5").text, name);
+      }
+      assert.equal(want, kw.n7Methods(t1, rIndex, kw.geoRows(it), { brandKeys: HANG_KEYS }).N7b, name);
+    }
+  });
+  test("không có brandKeys / brandKeys null (hang.json lỗi) → câu N6 cũ", () => {
+    for (const [name, [file, , wantN6]] of Object.entries(REAL)) {
+      const it = items(file);
+      for (const opts of [undefined, {}, { brandKeys: null }, { brandKeys: undefined }]) {
+        assert.equal(tg.pickKeywords(t1, rIndex, it, undefined, opts).query, wantN6, name);
+      }
+      assert.equal(wantN6, n6(it), name);
+    }
+  });
+  test("N7 / N7a đi qua n7Methods; N6 bỏ qua brandKeys (mẫu sai: còn dùng N6 thì 3 ca thật khác câu)", () => {
+    const it = items(REAL.coop[0]);
+    const all = kw.n7Methods(t1, rIndex, kw.geoRows(it), { brandKeys: HANG_KEYS });
+    assert.equal(tg.pickKeywords(t1, rIndex, it, "N7", { brandKeys: HANG_KEYS }).query, all.N7);
+    assert.equal(tg.pickKeywords(t1, rIndex, it, "N7a", { brandKeys: HANG_KEYS }).query, all.N7a);
+    let diff = 0;
+    for (const [file, want] of Object.values(REAL)) {
+      const n6q = tg.pickKeywords(t1, rIndex, items(file), "N6", { brandKeys: HANG_KEYS }).query;
+      assert.equal(n6q, n6(items(file)));
+      if (n6q !== want) diff++;
+    }
+    assert.equal(diff, 3);
   });
 });
 
@@ -652,5 +794,128 @@ describe("main.js: 401 của Tra Google hiện nút đăng nhập (đọc nguồ
       ["tự gửi lại khi 401", fn('if (res.kind === "auth") { googleLogin.hidden = false; btnGoogleLogin.hidden = false; await searchGoogle({ q }); }')],
       ["Tra lại không qua runGoogleSearch", fn(good).replace("await runGoogleSearch(2, s, q);", "await searchGoogle({ q });")],
     ]) assert.notDeepEqual(googleAuthViolations(code), [], label);
+  });
+});
+
+// Đợt kwe-sua-4 vòng 4: hang.json chỉ nạp ở lượt chọn ảnh của màn Tra Google (không lúc mở app / onShow / "Tra lại" /
+// luồng Chụp mặt trước), và câu tra dùng danh sách hãng đã nạp. Đọc nguồn main.js (đã bỏ comment).
+
+/** Bỏ comment (khối và dòng) nhưng giữ độ dài + xuống dòng (cùng cách tests/front-wiring.test.js; không hiểu regex). */
+function stripComments(src) {
+  let out = "";
+  let i = 0;
+  let quote = null;
+  while (i < src.length) {
+    const c = src[i], n = src[i + 1];
+    if (quote) {
+      out += c;
+      if (c === "\\") { out += n ?? ""; i += 2; continue; }
+      if (c === quote) quote = null;
+      i++;
+      continue;
+    }
+    if (c === "/" && n === "*") {
+      const end = src.indexOf("*/", i + 2);
+      const stop = end < 0 ? src.length : end + 2;
+      out += src.slice(i, stop).replace(/[^\n]/g, " ");
+      i = stop;
+      continue;
+    }
+    if (c === "/" && n === "/") {
+      const end = src.indexOf("\n", i);
+      const stop = end < 0 ? src.length : end;
+      out += " ".repeat(stop - i);
+      i = stop;
+      continue;
+    }
+    if (c === "'" || c === '"' || c === "`") quote = c;
+    out += c;
+    i++;
+  }
+  return out;
+}
+
+/** Từ vị trí dấu "(" → chuỗi trong ngoặc (bỏ qua ngoặc trong chuỗi); không khớp → "". */
+function parenArgs(code, open) {
+  let depth = 0, quote = null;
+  for (let i = open; i < code.length; i++) {
+    const c = code[i];
+    if (quote) { if (c === "\\") { i++; continue; } if (c === quote) quote = null; continue; }
+    if (c === "'" || c === '"' || c === "`") { quote = c; continue; }
+    if (c === "(") depth++;
+    else if (c === ")" && --depth === 0) return code.slice(open + 1, i);
+  }
+  return "";
+}
+
+function googleBrandsViolations(src) {
+  const code = stripComments(src);
+  const out = [];
+  const isDecl = (idx) => /\bfunction\s+$/.test(code.slice(Math.max(0, idx - 40), idx));
+  const all = [...code.matchAll(/\bloadGoogleBrands\b/g)];
+  const decls = all.filter((m) => isDecl(m.index));
+  if (decls.length !== 1) out.push(`main.js phải khai báo function loadGoogleBrands( đúng 1 lần, thấy ${decls.length}`);
+  const uses = all.filter((m) => !isDecl(m.index));
+  const refs = uses.filter((m) => !/^loadGoogleBrands\s*\(/.test(code.slice(m.index)));
+  if (refs.length) out.push(`loadGoogleBrands chỉ được GỌI (loadGoogleBrands(…)), không truyền làm tham chiếu (${refs.length} chỗ)`);
+  const calls = uses.filter((m) => /^loadGoogleBrands\s*\(/.test(code.slice(m.index)));
+  if (calls.length !== 1) out.push(`loadGoogleBrands( phải được gọi đúng 1 lần (ngoài khai báo), thấy ${calls.length}`);
+  const h = /\bgoogleFile\.addEventListener\(\s*["']change["']/.exec(code);
+  if (!h) out.push('main.js phải có googleFile.addEventListener("change", …)');
+  else {
+    const open = code.indexOf("{", h.index + h[0].length);
+    const body = blockFrom(code, h.index + h[0].length);
+    const end = open + body.length;
+    const inBody = calls.filter((m) => m.index > open && m.index < end);
+    if (calls.length && inBody.length !== calls.length) out.push("loadGoogleBrands( chỉ được gọi trong handler googleFile \"change\"");
+    if (inBody.length) {
+      const at = inBody[0].index - open;
+      const fs0 = body.search(/\bloadFrontSearch\s*\(/);
+      const pk = body.search(/\bpickKeywords\s*\(/);
+      if (fs0 < 0 || fs0 > at) out.push("loadGoogleBrands( phải đứng SAU loadFrontSearch( của handler googleFile \"change\"");
+      if (pk < 0 || pk < at) out.push("loadGoogleBrands( phải đứng TRƯỚC pickKeywords( của handler googleFile \"change\"");
+    }
+  }
+  const picks = [...code.matchAll(/\bpickKeywords\s*\(/g)];
+  if (!picks.length) out.push("main.js phải gọi pickKeywords(");
+  for (const m of picks) {
+    const args = parenArgs(code, m.index + m[0].length - 1);
+    if (!/\bbrandKeys\b/.test(args)) out.push(`lời gọi pickKeywords(${args}) phải truyền brandKeys`);
+  }
+  return out;
+}
+
+describe("main.js: nạp hang.json (loadGoogleBrands) đúng 1 chỗ, pickKeywords có brandKeys (đọc nguồn)", () => {
+  const MAIN = fs.readFileSync(new URL("../src/main.js", import.meta.url), "utf8");
+  test("main.js đạt luật", () => {
+    assert.deepEqual(googleBrandsViolations(MAIN), []);
+  });
+  test("luật bắt được chuỗi mẫu sai", () => {
+    const decl = "function loadGoogleBrands() {\n  return p;\n}\n";
+    const show = "const screens = { google: { onShow: () => updateGoogleView() } };\n";
+    const handler = (inner) => `googleFile.addEventListener("change", async (ev) => {\n${inner}\n});\n`;
+    const okInner = [
+      "const searchReady = loadFrontSearch();",
+      "const brandsP = loadGoogleBrands(); // hãng",
+      "const brandKeys = await brandsP;",
+      "if (stale()) return;",
+      "const k = pickKeywords(s.t1, s.rIndex, r.items, KEYWORD_METHOD, { brandKeys });",
+    ];
+    const build = (lines, extra = "") => decl + show + handler(lines.join("\n")) + extra;
+    assert.deepEqual(googleBrandsViolations(build(okInner)), []);
+    const swap = (from, to) => okInner.map((l) => l.replace(from, to));
+    for (const [label, code] of [
+      ["pickKeywords không truyền brandKeys", build(swap("KEYWORD_METHOD, { brandKeys }", "KEYWORD_METHOD"))],
+      ["pickKeywords chỉ 3 tham số", build(swap(", KEYWORD_METHOD, { brandKeys }", ""))],
+      ["gọi thêm trong onShow", decl + show.replace("updateGoogleView()", "{ loadGoogleBrands(); updateGoogleView(); }") + handler(okInner.join("\n"))],
+      ["gọi lúc mở app (ngoài handler)", build(okInner, "loadGoogleBrands();\n")],
+      ["chỉ gọi ngoài handler", build(okInner.filter((l) => !l.includes("loadGoogleBrands")), "const bp = loadGoogleBrands();\n")],
+      ["không gọi lần nào (chỉ trong comment)", build(swap("const brandsP = loadGoogleBrands(); // hãng", "// loadGoogleBrands();"))],
+      ["truyền làm tham chiếu", build(okInner, "Promise.resolve().then(loadGoogleBrands);\n")],
+      ["gọi TRƯỚC loadFrontSearch(", build([okInner[1], okInner[0], ...okInner.slice(2)])],
+      ["gọi SAU pickKeywords(", build([okInner[0], okInner[4], okInner[1], okInner[2]])],
+      ["không có khai báo", show + handler(okInner.join("\n"))],
+      ["lời gọi pickKeywords thứ hai thiếu brandKeys", build(okInner, "const k2 = pickKeywords(a, b, c);\n")],
+    ]) assert.notDeepEqual(googleBrandsViolations(code), [], label);
   });
 });

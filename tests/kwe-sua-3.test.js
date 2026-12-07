@@ -356,8 +356,8 @@ describe("không đổi M1–M6 / K* / E4; KEYWORD_METHOD", () => {
       assert.deepEqual({ E4: kw.e4Simple(t1, rIndex, rows), ...kw.kMethods(t1, rIndex, rows), ...M(items) }, OLD[name]);
     });
   }
-  test("app dùng N6 từ vòng 2 (--do chọn N6; trước M5)", () => {
-    assert.equal(KEYWORD_METHOD, "N6");
+  test("app dùng N7b từ kwe-sua-4 vòng 4 (trước N6 từ kwe-sua-3 vòng 2, M5)", () => {
+    assert.equal(KEYWORD_METHOD, "N7b");
   });
   test("nMethods: đầu vào rỗng / thiếu khung", () => {
     assert.deepEqual(kw.nMethods(t1, rIndex, []), { N1: "", N2: "", N3: "", N4: "", N5: "", N6: "" });
