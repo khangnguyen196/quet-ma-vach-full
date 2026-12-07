@@ -876,6 +876,16 @@ function googleBrandsViolations(src) {
       if (pk < 0 || pk < at) out.push("loadGoogleBrands( phải đứng TRƯỚC pickKeywords( của handler googleFile \"change\"");
     }
   }
+  // Vòng 5: ngay sau `await brandsP` (bỏ dòng trống / comment), câu lệnh kế tiếp phải là `if (stale()) return;`
+  // để lượt cũ (đã chọn ảnh mới / đăng xuất trong lúc chờ hang.json) không vẽ đè kết quả.
+  const waits = [...code.matchAll(/\bawait\s+brandsP\b[^;\n]*;/g)];
+  if (!waits.length) out.push("main.js phải có `await brandsP;` (chờ danh sách hãng trước pickKeywords)");
+  for (const m of waits) {
+    const rest = code.slice(m.index + m[0].length).trimStart();
+    if (!/^if\s*\(\s*stale\s*\(\s*\)\s*\)\s*return\s*;/.test(rest)) {
+      out.push("ngay sau `await brandsP` phải là `if (stale()) return;` (lượt cũ không được vẽ đè)");
+    }
+  }
   const picks = [...code.matchAll(/\bpickKeywords\s*\(/g)];
   if (!picks.length) out.push("main.js phải gọi pickKeywords(");
   for (const m of picks) {
@@ -916,6 +926,13 @@ describe("main.js: nạp hang.json (loadGoogleBrands) đúng 1 chỗ, pickKeywor
       ["gọi SAU pickKeywords(", build([okInner[0], okInner[4], okInner[1], okInner[2]])],
       ["không có khai báo", show + handler(okInner.join("\n"))],
       ["lời gọi pickKeywords thứ hai thiếu brandKeys", build(okInner, "const k2 = pickKeywords(a, b, c);\n")],
+      ["không kiểm stale() sau await brandsP", build(okInner.filter((l) => l !== "if (stale()) return;"))],
+      ["kiểm stale() đứng sau pickKeywords(", build([okInner[0], okInner[1], okInner[2], okInner[4], okInner[3]])],
+      ["không có await brandsP", build(okInner.filter((l) => !l.includes("await brandsP")))],
+      ["câu kế tiếp sau await brandsP là câu khác", build([okInner[0], okInner[1], okInner[2], "sayGoogle(\"x\");", ...okInner.slice(3)])],
     ]) assert.notDeepEqual(googleBrandsViolations(code), [], label);
+    // Mẫu đúng: dòng trống + comment giữa `await brandsP` và dòng kiểm vẫn đạt.
+    const okGap = [okInner[0], okInner[1], okInner[2], "", "// chờ xong hãng", okInner[3], okInner[4]];
+    assert.deepEqual(googleBrandsViolations(build(okGap)), []);
   });
 });
