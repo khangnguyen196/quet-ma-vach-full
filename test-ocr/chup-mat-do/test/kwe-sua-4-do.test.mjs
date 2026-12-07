@@ -124,12 +124,36 @@ describe("cổng thoát mã 3 ((i))", () => {
     assert.equal(fixtureProblem(), null);
     assert.deepEqual(Object.keys(FIXTURES), ["vifon", "chorokwon", "coop", "coopPhone", "chorokwonPhone", "vinamilk", "namduong4", "vinamilk1l4", "vinamilkHop4"]);
     assert.equal(path.basename(HANG_FILE), "hang.json");
-    assert.equal(HANG_SHA256, "9fd4acced68eb1e8eefb039558adf0949fb9b6719b6d475c0ad8ceb93af4d653");
+    // lệch luật 1 (vòng 2): hang.json lọc chặt hơn
+    assert.equal(HANG_SHA256, "f39505ea0c8d42046f12f76320ee0beeab8c8a53f945e1a7df4d7aa45a994c11");
     assert.equal(hangProblem(), null);
   });
+  test("lệch luật 1: LECH1_SHA256 = sha256 kwe-sua-4-luat-lech-1.md; sha / file giả → mã 3; luật gốc giữ sha cũ", () => {
+    assert.equal(path.basename(khung.LECH1_FILE), "kwe-sua-4-luat-lech-1.md");
+    assert.equal(crypto.createHash("sha256").update(fs.readFileSync(khung.LECH1_FILE)).digest("hex"), khung.LECH1_SHA256);
+    assert.equal(khung.LECH1_SHA256, "db8de446f5f62ae2335cb2c0aabf9c2ad61278162c9318afa1c1b94e2f326bb4");
+    assert.equal(RULE_SHA256, "72a028364a8417d88b958c830ebab79b98d33058820215ca956b4982741e0641");
+    assert.equal(gateCode(ruleProblem({ ruleLechSha: "0".repeat(64) })), 3);
+    assert.equal(gateCode(ruleProblem({ ruleLechFile: noFile })), 3);
+    assert.match(ruleProblem({ ruleLechSha: "0".repeat(64) }), /kwe-sua-4-luat-lech-1\.md/);
+    // kwe-sua-3-luat-lech-1.md vẫn được kiểm riêng
+    assert.match(ruleProblem({ lech1Sha: "0".repeat(64) }), /kwe-sua-3-luat-lech-1\.md/);
+  });
+  test("bản ẩn (lệch luật 1): bỏ cả khóa CHỨA khóa ẩn ≥ 4 chữ cái", () => {
+    const rows = [{ code: "9", thuong_hieu: "Abcd, Xy1" }];
+    // 'abcd' ẩn → bỏ 'abcd' + 'zabcdz'; 'xy1' (2 chữ cái) ẩn → chỉ bỏ đúng 'xy1', không bỏ 'qxy1'
+    assert.deepEqual(khung.hiddenHangKeys(["abc", "abcd", "qxy1", "xy1", "zabcdz", "zzz"], { codes: ["9"], truthRows: rows }), ["abc", "qxy1", "zzz"]);
+    const keys = khung.readHangKeys();
+    const hidden = khung.hiddenHangKeys(keys);
+    for (const k of ["chinsufoods", "chinsuphostory", "nestlemilo", "paldovina", "vinamilkgreenfarm", "famivinasoy", "suamocchau"]) {
+      assert.ok(!hidden.includes(k), k);
+    }
+    assert.ok(keys.includes("chinsufoods") && keys.includes("vinamilkgreenfarm"), "bản đầy đủ vẫn có biến thể");
+    assert.equal(hidden.length, 1605);
+  });
   test("sha / file luật giả → mã 3", () => {
-    for (const k of ["ruleSha", "ks3Sha", "lech1Sha", "ks2Sha", "kctSha", "tgSha", "lechSha"]) assert.equal(gateCode(ruleProblem({ [k]: "0".repeat(64) })), 3, k);
-    for (const k of ["ruleFile", "ks3File", "lech1File", "ks2File", "kctFile", "tgFile", "lechFile"]) assert.equal(gateCode(ruleProblem({ [k]: noFile })), 3, k);
+    for (const k of ["ruleSha", "ruleLechSha", "ks3Sha", "lech1Sha", "ks2Sha", "kctSha", "tgSha", "lechSha"]) assert.equal(gateCode(ruleProblem({ [k]: "0".repeat(64) })), 3, k);
+    for (const k of ["ruleFile", "ruleLechFile", "ks3File", "lech1File", "ks2File", "kctFile", "tgFile", "lechFile"]) assert.equal(gateCode(ruleProblem({ [k]: noFile })), 3, k);
   });
   test("fixture / hang.json giả → mã 3", () => {
     assert.equal(gateCode(fixtureProblem({ ...FIXTURES, namduong4: { ...FIXTURES.namduong4, sha256: "1".repeat(64) } })), 3);
@@ -176,7 +200,8 @@ describe("5 ca thật trên danh mục + hang.json thật (chỉ fixture)", () =
     const keys = khung.readHangKeys();
     const real = khung.realCasesOf(ctx.rIndex, keys);
     assert.equal(phoneN6Problem(real), null);
-    assert.deepEqual(real.coop.cumHang["-"], ["COOP", "Select"]);
+    // lệch luật 1: 'select' bị lọc (từ tiếng Anh thường) nên cụm hãng Co.op chỉ còn 'COOP' (trước: ["COOP", "Select"])
+    assert.deepEqual(real.coop.cumHang["-"], ["COOP"]);
     assert.deepEqual(real.chorokwon.cumHang["-"], []);
     assert.equal(realCount(real, "N6"), 2);
     const hidden = khung.hiddenHangKeys(keys);
@@ -243,6 +268,13 @@ describe("doMeasure: đường thoát mã 3 (gate giả)", () => {
     assert.ok(run.includes("kw.n7BrandWords("));
     assert.ok(run.includes("cumHang"));
     assert.ok(run.includes("changedCases("));
+  });
+  test("--do in câu có hãng bản ẩn NGAY CẠNH bản chính + dòng cảnh báo rò dữ liệu (lệch luật 1, đọc nguồn)", () => {
+    const run = src.slice(src.indexOf("export async function doMeasure"));
+    assert.ok(run.includes("câu có hãng ${t.hang}/${tongHang} (ẩn ${an.hang})"));
+    assert.equal(khung.HANG_LEAK_NOTE, "cổng câu có hãng tính trên bản chính, có rò dữ liệu (24/30 hãng mã đo có trong danh sách), không chứng minh gì cho ảnh mới");
+    assert.ok(run.includes("console.log(`  (${HANG_LEAK_NOTE})`);"));
+    assert.ok(run.includes("LECH1_SHA256"), "file kết quả ghi sha256 file lệch");
   });
 });
 

@@ -1,13 +1,14 @@
 // Đợt kwe-sua-4: khung đo N7 / N7a / N7b (N6 + danh sách tên hãng public/chup-mat-do/hang.json) so với N6 của trang
 // "Tra Google". Không thuộc app. Luật chốt trước: test-ocr/chup-mat-do/kwe-sua-4-luat.md (sha256 = RULE_SHA256 bên dưới,
-// commit e742bfd) + các file luật cũ (kwe-sua-3-luat.md, kwe-sua-3-luat-lech-1.md, kwe-sua-2-luat.md, kwe-chu-to-luat.md,
+// commit e742bfd) + LỆCH LUẬT 1 kwe-sua-4-luat-lech-1.md (sha256 = LECH1_SHA256, commit de3d732: lọc hang.json chặt hơn,
+// bản ẩn bỏ cả khóa chứa khóa ẩn) + các file luật cũ (kwe-sua-3-luat.md, kwe-sua-3-luat-lech-1.md, kwe-sua-2-luat.md, kwe-chu-to-luat.md,
 // tra-google-luat.md, tra-google-luat-lech-1.md).
 //
 //   node test-ocr/chup-mat-do/kwe-sua-4-do.mjs --kiem            dữ liệu giả + fixture ca thật + hang.json (KHÔNG đọc chữ
 //                                                               OCR thật của 60 ca; đọc cột khoi_luong / thuong_hieu)
 //   node test-ocr/chup-mat-do/kwe-sua-4-do.mjs --do [--ghi-de]   60 ca thật + 5 ca thật (chạy ĐÚNG 1 lần, luật (i))
 //
-// --do: cổng mã 3 (luật (i)) trước khi chạy cách mới: sha256 7 file luật, worktree sạch, sha256 9 fixture + hang.json,
+// --do: cổng mã 3 (luật (i)) trước khi chạy cách mới: sha256 8 file luật (gồm file lệch 1), worktree sạch, sha256 9 fixture + hang.json,
 // buildHang chạy lại trùng từng byte, file kết quả đợt kwe-sua-3 (sha256 + câu N6 từng ca), 18 nhãn số đo, sha256 60 file
 // chữ OCR, N6 chạy lại 49 / 18 / 4 + câu có hãng 37 / 58, câu N6 của 5 ca thật đúng bảng P0; lệch hoặc lỗi bất kỳ trước
 // khi chạy cách mới → mã 3. Lỗi sau khi đã chạy N7* → mã 1. Ghi D:\tmp\kwe-sua-4\ket-qua\kwe-sua-4-do.json kèm trường
@@ -30,7 +31,7 @@ import {
 import { gitHead, RULE_FILE as KS2_RULE_FILE, RULE_SHA256 as KS2_RULE_SHA256 } from "./kwe-sua-2-do.mjs";
 import {
   FIXTURES as KS3_FIXTURES, judgeReal as judgeOldReal,
-  RULE_FILE as KS3_RULE_FILE, RULE_SHA256 as KS3_RULE_SHA256, LECH1_FILE, LECH1_SHA256,
+  RULE_FILE as KS3_RULE_FILE, RULE_SHA256 as KS3_RULE_SHA256, LECH1_FILE as KS3_LECH1_FILE, LECH1_SHA256 as KS3_LECH1_SHA256,
 } from "./kwe-sua-3-do.mjs";
 import { toPolyItems, ALL_CODES, PHOTOS, SETS } from "./nang-t1-do.mjs";
 import { buildHang, hangMeta, hangJson, measuredBrandKeys, hiddenKeys, brandKey, CATALOG_REL, EXTRA_REL } from "./xuat-hang.mjs";
@@ -42,14 +43,19 @@ const ROOT = path.resolve(HERE, "..", "..");
 export const RULE_FILE = path.join(HERE, "kwe-sua-4-luat.md");
 /** sha256 của kwe-sua-4-luat.md lúc commit luật e742bfd (05/12/2026). */
 export const RULE_SHA256 = "72a028364a8417d88b958c830ebab79b98d33058820215ca956b4982741e0641";
+export const LECH1_FILE = path.join(HERE, "kwe-sua-4-luat-lech-1.md");
+/** sha256 của kwe-sua-4-luat-lech-1.md lúc commit lệch luật 1 de3d732 (05/12/2026, vòng 2, trước --do). */
+export const LECH1_SHA256 = "db8de446f5f62ae2335cb2c0aabf9c2ad61278162c9318afa1c1b94e2f326bb4";
 export const OUT_DIR = "D:\\tmp\\kwe-sua-4\\ket-qua";
 export const OUT_NAME = "kwe-sua-4-do.json";
 /** Kết quả đợt kwe-sua-3 (CHỈ ĐỌC): câu N6 từng ca phải trùng khi chạy lại (luật (i)). */
 export const KS3_RESULT_FILE = "D:\\tmp\\kwe-sua-3\\ket-qua\\kwe-sua-3-do.json";
 export const KS3_RESULT_SHA256 = "5357c86455c953857e267ccc75dff0209e82f3bbb748447bdef16c078d274762";
 export const HANG_FILE = path.join(ROOT, "public", "chup-mat-do", "hang.json");
-/** sha256 của hang.json lúc commit luật (P0). */
-export const HANG_SHA256 = "9fd4acced68eb1e8eefb039558adf0949fb9b6719b6d475c0ad8ceb93af4d653";
+/** sha256 của hang.json sau lệch luật 1 (commit de3d732; bản luật gốc P0 là 9fd4acce…d653). */
+export const HANG_SHA256 = "f39505ea0c8d42046f12f76320ee0beeab8c8a53f945e1a7df4d7aa45a994c11";
+/** Dòng cảnh báo in cạnh số câu có hãng (lệch luật 1). */
+export const HANG_LEAK_NOTE = "cổng câu có hãng tính trên bản chính, có rò dữ liệu (24/30 hãng mã đo có trong danh sách), không chứng minh gì cho ảnh mới";
 const FX = (name) => path.join(ROOT, "tests", "fixtures", name);
 /** Luật (i): 6 fixture cũ (như kwe-sua-3) + 3 fixture kwe4, sha256 lúc commit luật. */
 export const FIXTURES = Object.freeze({
@@ -238,15 +244,19 @@ export function changedCases(done, method) {
 // Cổng thoát mã 3 (luật (i))
 // ---------------------------------------------------------------------------
 
-/** sha256 7 file luật; đúng → null, thiếu file / lệch → câu lỗi. Tham số chỉ để test / --kiem. */
+/**
+ * sha256 8 file luật (kwe-sua-4-luat.md + lệch 1 của nó + 6 file luật cũ); đúng → null, thiếu file / lệch → câu lỗi.
+ * ruleLech* = kwe-sua-4-luat-lech-1.md; lech1* = kwe-sua-3-luat-lech-1.md. Tham số chỉ để test / --kiem.
+ */
 export function ruleProblem({
-  ruleSha = RULE_SHA256, ks3Sha = KS3_RULE_SHA256, lech1Sha = LECH1_SHA256, ks2Sha = KS2_RULE_SHA256, kctSha = KCT_RULE_SHA256,
-  tgSha = TG_RULE_SHA256, lechSha = RULE_LECH_SHA256,
-  ruleFile = RULE_FILE, ks3File = KS3_RULE_FILE, lech1File = LECH1_FILE, ks2File = KS2_RULE_FILE, kctFile = KCT_RULE_FILE,
-  tgFile = TG_RULE_FILE, lechFile = RULE_LECH_FILE,
+  ruleSha = RULE_SHA256, ruleLechSha = LECH1_SHA256, ks3Sha = KS3_RULE_SHA256, lech1Sha = KS3_LECH1_SHA256, ks2Sha = KS2_RULE_SHA256,
+  kctSha = KCT_RULE_SHA256, tgSha = TG_RULE_SHA256, lechSha = RULE_LECH_SHA256,
+  ruleFile = RULE_FILE, ruleLechFile = LECH1_FILE, ks3File = KS3_RULE_FILE, lech1File = KS3_LECH1_FILE, ks2File = KS2_RULE_FILE,
+  kctFile = KCT_RULE_FILE, tgFile = TG_RULE_FILE, lechFile = RULE_LECH_FILE,
 } = {}) {
   const list = [
-    ["kwe-sua-4-luat.md", ruleFile, ruleSha], ["kwe-sua-3-luat.md", ks3File, ks3Sha],
+    ["kwe-sua-4-luat.md", ruleFile, ruleSha], ["kwe-sua-4-luat-lech-1.md", ruleLechFile, ruleLechSha],
+    ["kwe-sua-3-luat.md", ks3File, ks3Sha],
     ["kwe-sua-3-luat-lech-1.md", lech1File, lech1Sha], ["kwe-sua-2-luat.md", ks2File, ks2Sha],
     ["kwe-chu-to-luat.md", kctFile, kctSha], ["tra-google-luat.md", tgFile, tgSha], ["tra-google-luat-lech-1.md", lechFile, lechSha],
   ];
@@ -282,7 +292,10 @@ export function hangProblem({ file = HANG_FILE, sha = HANG_SHA256, rebuild = reb
 /** Mảng khóa của hang.json. */
 export const readHangKeys = (file = HANG_FILE) => JSON.parse(fs.readFileSync(file, "utf8")).keys;
 
-/** Bản ẩn của hang.json: bỏ khóa hãng của 30 mã đo (cột thuong_hieu + brand của mã đó trong 2 danh mục). */
+/**
+ * Bản ẩn của hang.json (lệch luật 1): bỏ khóa hãng của 30 mã đo (cột thuong_hieu + brand của mã đó trong 2 danh mục) VÀ
+ * mọi khóa chứa (chuỗi con) một khóa ẩn có ≥ 4 chữ cái a-z (hiddenKeys của xuat-hang.mjs).
+ */
 export function hiddenHangKeys(keys, { codes = ALL_CODES, truthRows = null } = {}) {
   const rows = truthRows ?? parseCsv(fs.readFileSync(TRUTH_FILE, "utf8"));
   return hiddenKeys(keys, measuredBrandKeys(codes, rows, readProducts(CATALOG_REL), readProducts(EXTRA_REL)));
@@ -375,9 +388,10 @@ export function kiem() {
 
   // 3. cổng mã 3 bằng giá trị giả
   const noFile = path.join(HERE, "khong-co-file-luat-nay.md");
-  check(ruleProblem() === null, `sha256 7 file luật thật phải khớp: ${ruleProblem()}`);
-  for (const k of ["ruleSha", "ks3Sha", "lech1Sha", "ks2Sha", "kctSha", "tgSha", "lechSha"]) check(gateCode(ruleProblem({ [k]: "0".repeat(64) })) === 3, `${k} giả → mã 3`);
+  check(ruleProblem() === null, `sha256 8 file luật thật phải khớp: ${ruleProblem()}`);
+  for (const k of ["ruleSha", "ruleLechSha", "ks3Sha", "lech1Sha", "ks2Sha", "kctSha", "tgSha", "lechSha"]) check(gateCode(ruleProblem({ [k]: "0".repeat(64) })) === 3, `${k} giả → mã 3`);
   check(gateCode(ruleProblem({ ruleFile: noFile })) === 3, "thiếu file luật → mã 3");
+  check(gateCode(ruleProblem({ ruleLechFile: noFile })) === 3, "thiếu file lệch luật 1 → mã 3");
   check(fixtureProblem() === null, `sha256 9 fixture thật phải khớp: ${fixtureProblem()}`);
   check(gateCode(fixtureProblem({ ...FIXTURES, vinamilkHop4: { ...FIXTURES.vinamilkHop4, sha256: "0".repeat(64) } })) === 3, "fixture sha giả → mã 3");
   check(hangProblem() === null, `hang.json thật phải khớp + chạy lại trùng: ${hangProblem()}`);
@@ -520,7 +534,7 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
   const { out, commit, products, labels, mLabels, brandCol, hiddenProducts, ctx, hidden, keys, keysAn, cases, ocrSha256, oldN6 } = g;
 
   // từ đây: đã chạy cách mới (TÍNH là đã chạy --do); lỗi → ngoại lệ, mã 1
-  console.log("Cổng mã 3 đạt (7 file luật, worktree sạch, 9 fixture, hang.json + buildHang trùng, 18 nhãn số đo, sha256 60 file chữ OCR, N6 49 / 18 / 4 + câu có hãng 37 / 58 + câu trùng, câu N6 5 ca thật); bắt đầu chạy N7 / N7a / N7b");
+  console.log("Cổng mã 3 đạt (8 file luật, worktree sạch, 9 fixture, hang.json + buildHang trùng, 18 nhãn số đo, sha256 60 file chữ OCR, N6 49 / 18 / 4 + câu có hãng 37 / 58 + câu trùng, câu N6 5 ca thật); bắt đầu chạy N7 / N7a / N7b");
   const done = cases.map(({ code, set, items }) => {
     const truyVan = queriesOf(ctx.rIndex, keys, items);
     for (const [m, q] of Object.entries(queriesOf(hidden.rIndex, keysAn, items))) truyVan[`${m}-an`] = q;
@@ -541,8 +555,9 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
   for (const m of ALL_METHODS) {
     const t = totals[m];
     const an = totals[`${m}-an`];
-    console.log(`  ${m.padEnd(4)} chính ${t.all}/60 (A ${t.A}, B ${t.B})  đủ ${t.du.all}/${nNhan} (A ${t.du.A}, B ${t.du.B})  sai ${t.sai.all}  không nhãn có số ${t.khongNhanCoSo.all}  câu có hãng ${t.hang}/${tongHang}  ẩn ${an.all} / ${an.du.all} / hãng ${an.hang}  ca thật ${realCount(real, m)}/5`);
+    console.log(`  ${m.padEnd(4)} chính ${t.all}/60 (A ${t.A}, B ${t.B})  đủ ${t.du.all}/${nNhan} (A ${t.du.A}, B ${t.du.B})  sai ${t.sai.all}  không nhãn có số ${t.khongNhanCoSo.all}  câu có hãng ${t.hang}/${tongHang} (ẩn ${an.hang})  ẩn ${an.all} / ${an.du.all}  ca thật ${realCount(real, m)}/5`);
   }
+  console.log(`  (${HANG_LEAK_NOTE})`);
   for (const [title, set] of [["Ca thật (luật (ii))", real], ["Chỉ báo (chấm như kwe-sua-3)", info]]) {
     console.log(`  ${title}:`);
     for (const [name, c] of Object.entries(set)) {
@@ -568,14 +583,15 @@ export async function doMeasure({ overwrite = false, gate = gatePhase } = {}) {
     commit,
     luat: {
       file: "test-ocr/chup-mat-do/kwe-sua-4-luat.md", sha256: RULE_SHA256,
+      lech1: { file: "test-ocr/chup-mat-do/kwe-sua-4-luat-lech-1.md", sha256: LECH1_SHA256 },
       cu: [{ file: "test-ocr/chup-mat-do/kwe-sua-3-luat.md", sha256: KS3_RULE_SHA256 },
-        { file: "test-ocr/chup-mat-do/kwe-sua-3-luat-lech-1.md", sha256: LECH1_SHA256 },
+        { file: "test-ocr/chup-mat-do/kwe-sua-3-luat-lech-1.md", sha256: KS3_LECH1_SHA256 },
         { file: "test-ocr/chup-mat-do/kwe-sua-2-luat.md", sha256: KS2_RULE_SHA256 },
         { file: "test-ocr/chup-mat-do/kwe-chu-to-luat.md", sha256: KCT_RULE_SHA256 },
         { file: "test-ocr/chup-mat-do/tra-google-luat.md", sha256: TG_RULE_SHA256 },
         { file: "test-ocr/chup-mat-do/tra-google-luat-lech-1.md", sha256: RULE_LECH_SHA256 }],
     },
-    hang: { file: "public/chup-mat-do/hang.json", sha256: HANG_SHA256, soKhoa: keys.length, soKhoaAn: keysAn.length },
+    hang: { file: "public/chup-mat-do/hang.json", sha256: HANG_SHA256, soKhoa: keys.length, soKhoaAn: keysAn.length, ghiChu: HANG_LEAK_NOTE },
     danhMuc: products.length, banAn: hiddenProducts.length, caCoNhanSoDo: nNhan, caCoThuongHieu: tongHang, chayLai: oldN6,
     nhan: labels, nhanSoDo: mLabels, totals, caThat: real, chiBao: info, doiCau: doi, chon: pick, ocrSha256,
     cases: done.map(({ code, set, truyVan, cham, nhanSoDo, thuongHieu, cumHang }) => ({
