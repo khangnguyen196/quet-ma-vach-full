@@ -746,6 +746,8 @@ describe("mã nguồn app không chứa khóa / địa chỉ gọi dịch vụ t
 // P2-4 (vòng 3): 401 của /tra-google (tra lần đầu và "Tra lại", cả hai qua runGoogleSearch) hiện googleLogin +
 // btnGoogleLogin như nhánh err.showRelogin của lỗi ảnh; KHÔNG tự gửi lại (đúng 1 lời gọi searchGoogle(). DOM thật kiểm
 // bằng Playwright ngoài repo.
+// blockFrom: tìm thân hàm bằng dấu `{` đầu tiên từ vị trí `from`, chỉ bỏ qua chuỗi '…' "…" `…`; KHÔNG hiểu regex literal,
+// template lồng `${…}` hay tham số destructuring. Khi lệch thì luật báo đỏ thừa, không cho qua sai.
 function blockFrom(code, from) {
   const open = code.indexOf("{", from);
   let depth = 0, quote = null;
@@ -888,10 +890,10 @@ function googleBrandsViolations(src) {
     if (!/^if\s*\(\s*stale\s*\(\s*\)\s*\)\s*return\s*;/.test(rest)) {
       out.push("ngay sau `await brandsP` phải là `if (stale()) return;` (lượt cũ không được vẽ đè)");
     }
-    // Vòng 6: `await brandsP` phải nằm trong handler googleFile "change" (handler có pickKeywords() và đứng TRƯỚC
-    // pickKeywords( đầu tiên của handler đó (câu tra phải dùng danh sách hãng đã chờ xong).
+    // Vòng 6: `await brandsP` phải nằm trong handler googleFile "change" (handler có pickKeywords) và đứng TRƯỚC
+    // lời gọi pickKeywords đầu tiên của handler đó (câu tra phải dùng danh sách hãng đã chờ xong).
     if (range && (m.index < range.open || m.index > range.end)) {
-      out.push("`await brandsP` phải nằm trong handler googleFile \"change\" (cùng handler có pickKeywords()");
+      out.push("`await brandsP` phải nằm trong handler googleFile \"change\" (cùng handler có pickKeywords)");
     } else if (range && (range.pick < 0 || m.index > range.pick)) {
       out.push("`await brandsP` phải đứng TRƯỚC pickKeywords( của handler googleFile \"change\"");
     }
