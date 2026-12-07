@@ -201,7 +201,9 @@ describe("cổng thoát mã 3 ((i))", () => {
     assert.deepEqual(khung.hiddenHangKeys(["abc", "abcd", "qxy1", "xy1", "zabcdz", "zzz"], { codes: ["9"], truthRows: rows }), ["abc", "qxy1", "zzz"]);
     const keys = khung.readHangKeys();
     const hidden = khung.hiddenHangKeys(keys);
+    // mỗi khóa kiểm "bị bỏ ở bản ẩn" phải CÓ ở bản đầy đủ (không thì phép kiểm luôn đúng: reviewer vòng 2, NÊN SỬA 2)
     for (const k of ["chinsufoods", "chinsuphostory", "nestlemilo", "paldovina", "vinamilkgreenfarm", "famivinasoy", "suamocchau"]) {
+      assert.ok(keys.includes(k), `bản đầy đủ có ${k}`);
       assert.ok(!hidden.includes(k), k);
     }
     assert.ok(keys.includes("chinsufoods") && keys.includes("vinamilkgreenfarm"), "bản đầy đủ vẫn có biến thể");
@@ -263,7 +265,11 @@ describe("5 ca thật trên danh mục + hang.json thật (chỉ fixture)", () =
     assert.equal(realCount(real, "N6"), 2);
     const hidden = khung.hiddenHangKeys(keys);
     assert.ok(hidden.length < keys.length);
-    assert.ok(!hidden.includes("vinamilk") && !hidden.includes("namduong"));
+    // 'namduong' mất ở lệch 1 (luật 7'), quay lại bản đầy đủ ở lệch 2: kiểm có ở bản đầy đủ rồi mới kiểm bị bỏ ở bản ẩn
+    for (const k of ["vinamilk", "namduong"]) {
+      assert.ok(keys.includes(k), `bản đầy đủ có ${k}`);
+      assert.ok(!hidden.includes(k), k);
+    }
     assert.ok(hidden.includes("coop"));
   });
 });

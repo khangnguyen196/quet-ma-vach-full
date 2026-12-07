@@ -1,6 +1,7 @@
-// Test bộ lọc của xuat-hang.mjs theo LỆCH LUẬT 1 kwe-sua-4 (kwe-sua-4-luat-lech-1.md): mỗi luật 2' / 4' / 5' / 6' / 7' / 8
-// có ca giả bắt được; brand rỗng không tính "hãng khác"; brand "X Green Farm" không làm 'x' thành từ chung; bản ẩn bỏ cả
-// khóa chứa khóa ẩn. Danh sách sản phẩm GIẢ (không đọc danh mục thật), không mạng.
+// Test bộ lọc của xuat-hang.mjs theo LỆCH LUẬT 1 kwe-sua-4 (kwe-sua-4-luat-lech-1.md) + LỆCH LUẬT 2 (kwe-sua-4-luat-lech-2.md:
+// luật 7 về bản gốc): mỗi luật 2' / 4' / 5' / 6' / 7 / 8 có ca giả bắt được VÀ ca âm (phải giữ); brand rỗng không tính
+// "hãng khác"; brand "X Green Farm" không làm 'x' thành từ chung; bản ẩn bỏ cả khóa chứa khóa ẩn. Danh sách sản phẩm GIẢ
+// (không đọc danh mục thật), không mạng.
 import { test, describe } from "node:test";
 import assert from "node:assert/strict";
 import {
@@ -23,6 +24,12 @@ describe("xuat-hang: luật lọc của lệch luật 1 (danh sách giả)", () 
     P("l", "Vinx"), P("Vinx sữa", "Vinx Green Farm"), P("Vinx bánh", "Vinx Green Farm"), P("Vinx kẹo", "Vinx Green Farm"),
     P("m", "Bảo Long"), P("Bánh Bảo Long", "Kappa"),
     P("o", "Select"), P("p", "Coconut Water"), P("q", "Tea Plus"), P("r", "Goldkraft"), P("s", "Gold"),
+    // ca âm (vòng 3): luật 7 gốc / 6' / 8
+    P("t", "Phúc"), P("Trà Phúc", "Delta"), // khóa MỘT từ là âm tiết, từ đứng riêng ở 1 sp hãng khác → bỏ (7)
+    P("u", "Qwrtz"), P("Qwrtz chips", "Epsilon"), // khóa một từ KHÔNG phải âm tiết, ở 1 sp hãng khác → giữ
+    P("v", "Zorbq Kraft"), P("Zorbq Kraft bars", "Eta"), // cụm không phải âm tiết, 1 sp hãng khác (< ngưỡng 6') → giữ
+    P("w", "Milk"), // một từ thuộc FOOD_EN (không thuộc COMMON_EN) → giữ (8)
+    P("x", "Super Fresh Natural Gold"), // 4 từ toàn từ thường: luật 8 chỉ xét mục 2–3 từ → giữ
   ];
   const h = buildHang(fake, FILL);
   test("thứ tự luật + danh sách đủ", () => {
@@ -60,10 +67,29 @@ describe("xuat-hang: luật lọc của lệch luật 1 (danh sách giả)", () 
     assert.equal(h.dfOther("vinx"), 0);
     assert.equal(h.status("Vinx"), "giữ");
   });
-  test("7': cụm toàn âm tiết Việt ở 1 sp hãng khác → âm tiết chung", () => {
+  test("7 (gốc, lệch luật 2): khóa NHIỀU từ toàn âm tiết Việt ở 1 sp hãng khác → GIỮ (7' của lệch 1 đã bỏ)", () => {
     assert.equal(h.dfOther("baolong"), 1);
-    assert.equal(h.dfSyllable("baolong"), 1);
-    assert.equal(h.status("Bảo Long"), "amTietChung");
+    assert.equal(h.dfSyllable("baolong"), 1); // cách đếm 7' cũ: chỉ in so sánh
+    assert.equal(h.dfSingle("baolong"), 0);
+    assert.equal(h.status("Bảo Long"), "giữ");
+  });
+  test("7 (gốc): khóa MỘT từ là âm tiết, từ đứng riêng trong tên 1 sp hãng khác → âm tiết chung", () => {
+    assert.equal(h.dfSingle("phuc"), 1);
+    assert.equal(h.status("Phúc"), "amTietChung");
+  });
+  test("7 (gốc): khóa một từ KHÔNG phải âm tiết ở 1 sp hãng khác → giữ", () => {
+    assert.equal(h.dfSingle("qwrtz"), 1);
+    assert.equal(h.status("Qwrtz"), "giữ");
+  });
+  test("6' biên + 7: cụm KHÔNG phải âm tiết ở đúng 1 sp hãng khác (dưới ngưỡng 6') → giữ", () => {
+    assert.ok(1 < COMMON_DF_MIN * (fake.length + FILL.length));
+    assert.equal(h.dfOther("zorbqkraft"), 1);
+    assert.equal(h.status("Zorbq Kraft"), "giữ");
+  });
+  test("8 (ca âm): một từ thuộc FOOD_EN ('Milk') không bị bỏ; mục 4 từ toàn từ thường được giữ", () => {
+    assert.ok(FOOD_EN.includes("milk") && !COMMON_EN.includes("milk"));
+    assert.equal(h.status("Milk"), "giữ");
+    assert.equal(h.status("Super Fresh Natural Gold"), "giữ");
   });
   test("8: từ tiếng Anh thường; mục hãng 2–3 từ toàn COMMON_EN ∪ FOOD_EN", () => {
     assert.equal(h.status("Select"), "tuAnhThuong");

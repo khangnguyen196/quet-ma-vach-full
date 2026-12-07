@@ -276,6 +276,13 @@ export const WATCH_KEYS = Object.freeze([
   "chinsuphostory", "famivinasoy", "nestlemilo", "suamocchau", "paldovina", "koreno", "vinamilkgreenfarm",
 ]);
 
+/** sha256 các bản hang.json đã commit (chỉ để in tên bản của file cũ trên đĩa). */
+export const KNOWN_HANG_SHA256 = Object.freeze({
+  "9fd4acced68eb1e8eefb039558adf0949fb9b6719b6d475c0ad8ceb93af4d653": "luật gốc e742bfd, 1.734 khóa",
+  "f39505ea0c8d42046f12f76320ee0beeab8c8a53f945e1a7df4d7aa45a994c11": "lệch luật 1 de3d732, 1.653 khóa",
+  "e5ad8fb6f5ca3d7a9e3201c90c65b3bbb7672528e916b7ab5e6e3b990dd6e3f5": "lệch luật 2 6292cad, 1.703 khóa",
+});
+
 if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === import.meta.url) {
   const dry = process.argv.includes("--kiem");
   const catalog = readProducts(CATALOG_REL);
@@ -283,7 +290,13 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const { keys, stats, status, dfOther, dfSingle, dfSyllable } = buildHang(catalog, extra);
   const json = hangJson(hangMeta(stats), keys);
   const out = path.join(ROOT, ...OUT_REL.split("/"));
-  const before = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")).keys : [];
+  // GIỚI HẠN của phần so "file cũ trên đĩa" (reviewer vòng 2, GỢI Ý 2): "cũ" = file đang có trên đĩa LÚC CHẠY, không phải
+  // một bản cố định. Chạy lần 2 (sau khi đã ghi) thì "cũ" chính là bản mới nên hangCuBiLoc rỗng; số cũ trong các file lệch
+  // luật chỉ tái tạo được bằng cách đặt lại đúng file cũ (git show <commit>:public/chup-mat-do/hang.json). Vì vậy in kèm
+  // sha256 file trên đĩa và tên bản (nếu là bản đã biết) để biết đang so với bản nào. Không đổi nội dung hang.json.
+  const beforeRaw = fs.existsSync(out) ? fs.readFileSync(out) : null;
+  const before = beforeRaw ? JSON.parse(beforeRaw.toString("utf8")).keys : [];
+  const beforeSha = beforeRaw ? crypto.createHash("sha256").update(beforeRaw).digest("hex") : null;
   if (!dry) fs.writeFileSync(out, json, "utf8");
   // hãng của 30 mã đo (chỉ báo; không đổi hang.json): cột thuong_hieu của test-ocr/truth.csv (chỉ đọc)
   const { parseCsv, TRUTH_FILE } = await import("./tra-google-do.mjs");
@@ -315,7 +328,10 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
       hang30MaAn: inList(an), maCoBienTheChuaHangAn: variants(an),
     },
     hang30Ma: {
-      fileCuTrenDia: before.length ? oldFull : "(không có file cũ)", moi: newFull,
+      fileCuTrenDia: before.length ? oldFull : "(không có file cũ)",
+      fileCuTrenDiaSha256: beforeSha ? `${beforeSha} (${KNOWN_HANG_SHA256[beforeSha] ?? "bản lạ"})` : null,
+      fileCuTrenDiaGhiChu: "so với file trên đĩa LÚC CHẠY: chạy lần 2 thì 'cũ' = bản mới, hangCuBiLoc rỗng",
+      moi: newFull,
       hangCuBiLoc: oldFull.hang.filter((b) => !newFull.hang.includes(b)).map((b) => `${b}: ${status(b)}`),
       maCoBienTheChuaHangDayDu: variants(keys),
     },
