@@ -14,7 +14,8 @@
 // dấu phẩy (catalogBrands của src/keywords.js tách theo "," và ";"; 2 file không có ";").
 //
 // Lọc (theo thứ tự, khóa bị luật đầu tiên nó trượt; mọi ngưỡng là hằng bên dưới, ghi cả trong meta). Luật gốc
-// kwe-sua-4-luat.md (e742bfd); luật 2', 4', 5', 6', 7', 8 theo kwe-sua-4-luat-lech-1.md:
+// kwe-sua-4-luat.md (e742bfd); luật 2', 4', 5', 6', 8 theo kwe-sua-4-luat-lech-1.md; luật 7 quay về BẢN GỐC theo
+// kwe-sua-4-luat-lech-2.md (lệch 1 đã đổi thành 7' "cụm 1–4 từ toàn âm tiết", lệch 2 bỏ 7', chủ dự án cho phép 07/12/2026):
 //   1.  ngan        : khóa < KEY_MIN_CHARS (3) ký tự.
 //   2'. itChuCai    : MỌI khóa có < MIN_LETTERS (4) chữ cái a-z (luật gốc chỉ xét khóa một từ: "IT'S" → 'its' lọt).
 //   3.  tuDung      : khóa trùng một từ của STOP_WORDS (T1), JUNK_EXTRA, LOGO_STOP, PKG_JUNK_WORDS (src/keywords.js).
@@ -24,9 +25,10 @@
 //   6'. tuChung     : khóa BẰNG squash của 1–4 từ LIỀN NHAU trong normalize(name) của ≥ COMMON_DF_MIN (0,3 %) số sản phẩm
 //                    của 2 danh mục (≥ 21 / 6.930), chỉ đếm sản phẩm có brand KHÁC RỖNG mà không mục brand nào của sản
 //                    phẩm đó có squash CHỨA khóa (chuỗi con) ("tên của hãng khác").
-//   7'. amTietChung : khóa BẰNG squash của 1–4 từ liền nhau trong normalize(name), MỌI từ của cửa sổ là âm tiết tiếng Việt
-//                    (isVietSyllable của src/off-search.js), ở ≥ SYLLABLE_DF_MIN (1) sản phẩm có brand khác rỗng không
-//                    chứa khóa (như 6').
+//   7.  amTietChung : (luật GỐC, lệch luật 2) khóa MỘT TỪ (có ít nhất một mục hãng sinh ra nó mà normalize chỉ 1 từ) là
+//                    MỘT âm tiết tiếng Việt (isVietSyllable của src/off-search.js) VÀ là từ đứng riêng trong normalize(name)
+//                    của ≥ SYLLABLE_DF_MIN (1) sản phẩm có brand khác rỗng mà không mục brand nào chứa khóa (chuỗi con,
+//                    như 6'). Khóa nhiều từ (vd 'namduong', 'haohao') không bị luật này bỏ.
 //   8.  tuAnhThuong : khóa ∈ COMMON_EN, HOẶC có một mục hãng sinh ra khóa mà normalize có 2–3 từ, mọi từ ∈ COMMON_EN ∪
 //                    FOOD_EN.
 import fs from "node:fs";
@@ -53,7 +55,7 @@ export const KEY_MIN_CHARS = 3;
 export const MIN_LETTERS = 4;
 /** Luật 6': tỷ lệ sản phẩm (2 danh mục) có khóa trong tên mà brand (khác rỗng) không chứa khóa; ≥ ngưỡng → từ chung. */
 export const COMMON_DF_MIN = 0.003;
-/** Luật 7': cụm âm tiết Việt có trong tên của ≥ chừng này sản phẩm hãng khác → từ thường. */
+/** Luật 7 (gốc): khóa một âm tiết Việt đứng riêng trong tên của ≥ chừng này sản phẩm hãng khác → từ thường. */
 export const SYLLABLE_DF_MIN = 1;
 /** Luật 6' / 7': cửa sổ 1–4 từ liền nhau. */
 export const WINDOW_MAX = 4;
@@ -92,18 +94,22 @@ export const brandKey = (s) => normalize(s).replace(/ /g, "");
 const letters = (k) => k.replace(/[^a-z]/g, "").length;
 
 /**
- * Đếm "tên của hãng khác" cho luật 6' / 7': với mỗi sản phẩm có brand khác rỗng, mọi cửa sổ 1–4 từ liền nhau của
+ * Đếm "tên của hãng khác" cho luật 6' / 7: với mỗi sản phẩm có brand khác rỗng, mọi cửa sổ 1–4 từ liền nhau của
  * normalize(name) có squash là một khóa của `wanted`; tính 1 lần / sản phẩm, chỉ khi không mục brand nào của sản phẩm có
- * squash chứa khóa. → { other: Map khóa → số sp, syllable: Map khóa → số sp (cửa sổ toàn âm tiết Việt) }.
+ * squash chứa khóa. → { other: Map khóa → số sp (luật 6'), single: Map khóa → số sp có khóa là TỪ ĐỨNG RIÊNG (cửa sổ 1
+ * từ, luật 7 gốc), syllable: Map khóa → số sp có cửa sổ toàn âm tiết Việt (cách đếm của 7' lệch 1, nay CHỈ để in so
+ * sánh, không dùng lọc) }.
  */
 export function otherNameCounts(docs, wanted) {
   const other = new Map();
+  const single = new Map();
   const syllable = new Map();
   for (const p of docs) {
     const own = catalogBrands([p]).map(brandKey).filter(Boolean);
     if (!own.length) continue; // brand rỗng: không tính "hãng khác"
     const words = normalize(p?.name).split(" ").filter(Boolean);
     const seen = new Set();
+    const seenOne = new Set();
     const seenSyl = new Set();
     for (let i = 0; i < words.length; i++) {
       for (let k = 1; k <= WINDOW_MAX && i + k <= words.length; k++) {
@@ -111,16 +117,18 @@ export function otherNameCounts(docs, wanted) {
         const sq = win.join("");
         if (!wanted.has(sq)) continue;
         seen.add(sq);
+        if (k === 1) seenOne.add(sq);
         if (win.every((w) => isVietSyllable(w))) seenSyl.add(sq);
       }
     }
     for (const sq of seen) {
       if (own.some((b) => b.includes(sq))) continue;
       other.set(sq, (other.get(sq) || 0) + 1);
+      if (seenOne.has(sq)) single.set(sq, (single.get(sq) || 0) + 1);
       if (seenSyl.has(sq)) syllable.set(sq, (syllable.get(sq) || 0) + 1);
     }
   }
-  return { other, syllable };
+  return { other, single, syllable };
 }
 
 /**
@@ -150,9 +158,12 @@ export function buildHang(catalog, extra) {
     perSource[name] = { sanPham: list.length, mucHang: entries.length, khoa: keys.size };
   }
   const docs = [...catalog, ...extra];
-  const { other, syllable } = otherNameCounts(docs, new Set(info.keys()));
+  const { other, single, syllable } = otherNameCounts(docs, new Set(info.keys()));
   const dfOther = (k) => other.get(k) || 0;
+  const dfSingle = (k) => single.get(k) || 0;
   const dfSyllable = (k) => syllable.get(k) || 0;
+  /** Luật 7 gốc: khóa một từ (một mục hãng sinh ra nó có normalize 1 từ). */
+  const oneWord = (forms) => [...forms].some((n) => !n.includes(" "));
   const plainForm = (forms) => [...forms].some((n) => {
     const w = n.split(" ").filter(Boolean);
     return w.length >= 2 && w.length <= 3 && w.every((x) => plainEn.has(x));
@@ -167,7 +178,7 @@ export function buildHang(catalog, extra) {
     else if (notBrand.has(k)) s = "khongPhaiHang";
     else if (countries.has(k)) s = "tenNuoc";
     else if (dfOther(k) >= COMMON_DF_MIN * docs.length) s = "tuChung";
-    else if (dfSyllable(k) >= SYLLABLE_DF_MIN) s = "amTietChung";
+    else if (oneWord(forms) && isVietSyllable(k) && dfSingle(k) >= SYLLABLE_DF_MIN) s = "amTietChung";
     else if (commonEn.has(k) || plainForm(forms)) s = "tuAnhThuong";
     if (s !== "giữ") removed[s]++;
     status.set(k, s);
@@ -183,6 +194,7 @@ export function buildHang(catalog, extra) {
     },
     status: (k) => status.get(brandKey(k)) ?? "không có",
     dfOther,
+    dfSingle,
     dfSyllable,
   };
 }
@@ -196,7 +208,7 @@ export function hangMeta(stats) {
     ghiChuGiayPhep: "Cơ sở dữ liệu phái sinh từ Open Food Facts, phát hành theo ODbL 1.0",
     ngayXuat: HANG_DATE,
     sinhBang: "test-ocr/chup-mat-do/xuat-hang.mjs",
-    luat: "test-ocr/chup-mat-do/kwe-sua-4-luat.md + kwe-sua-4-luat-lech-1.md",
+    luat: "test-ocr/chup-mat-do/kwe-sua-4-luat.md + kwe-sua-4-luat-lech-1.md + kwe-sua-4-luat-lech-2.md",
     soKhoa: stats.conLai,
     chuanHoa: "NFD bỏ dấu, đ → d, chữ thường, ký tự không phải a-z 0-9 thành dấu cách (normalize của src/keywords.js), rồi bỏ mọi dấu cách; brand tách theo dấu phẩy",
     cachLoc: {
@@ -206,7 +218,7 @@ export function hangMeta(stats) {
       khongPhaiHang: `khóa trùng (bỏ dấu cách) một mục: ${NOT_BRAND.join(", ")}`,
       tenNuoc: `khóa trùng (bỏ dấu cách) một mục: ${COUNTRY_NAMES.join(", ")}`,
       tuChung: `khóa bằng squash của 1–${WINDOW_MAX} từ liền nhau trong tên của ≥ ${COMMON_DF_MIN * 100} % sản phẩm (2 danh mục) có brand khác rỗng mà không mục brand nào chứa khóa (chuỗi con)`,
-      amTietChung: `khóa bằng squash của 1–${WINDOW_MAX} từ liền nhau, mọi từ là âm tiết tiếng Việt (isVietSyllable), trong tên của ≥ ${SYLLABLE_DF_MIN} sản phẩm có brand khác rỗng không chứa khóa`,
+      amTietChung: `(luật 7 gốc, lệch luật 2) khóa một từ là một âm tiết tiếng Việt (isVietSyllable) và là từ đứng riêng trong tên của ≥ ${SYLLABLE_DF_MIN} sản phẩm có brand khác rỗng không chứa khóa (chuỗi con)`,
       tuAnhThuong: `khóa ∈ COMMON_EN (${COMMON_EN.join(", ")}); hoặc một mục hãng sinh ra khóa có 2–3 từ, mọi từ ∈ COMMON_EN ∪ FOOD_EN (${FOOD_EN.join(", ")})`,
     },
     soDem: { nguon: stats.nguon, gop: stats.gop, biLoc: stats.biLoc },
@@ -268,7 +280,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
   const dry = process.argv.includes("--kiem");
   const catalog = readProducts(CATALOG_REL);
   const extra = readProducts(EXTRA_REL);
-  const { keys, stats, status, dfOther, dfSyllable } = buildHang(catalog, extra);
+  const { keys, stats, status, dfOther, dfSingle, dfSyllable } = buildHang(catalog, extra);
   const json = hangJson(hangMeta(stats), keys);
   const out = path.join(ROOT, ...OUT_REL.split("/"));
   const before = fs.existsSync(out) ? JSON.parse(fs.readFileSync(out, "utf8")).keys : [];
@@ -297,7 +309,7 @@ if (process.argv[1] && pathToFileURL(path.resolve(process.argv[1])).href === imp
     raw: Buffer.byteLength(json),
     gzip: zlib.gzipSync(json, { level: 9 }).length,
     sha256: crypto.createHash("sha256").update(json).digest("hex"),
-    theoDoi: Object.fromEntries(WATCH_KEYS.map((k) => [k, `${status(k)} (tên hãng khác: ${dfOther(k)}, cụm âm tiết: ${dfSyllable(k)})`])),
+    theoDoi: Object.fromEntries(WATCH_KEYS.map((k) => [k, `${status(k)} (tên hãng khác: ${dfOther(k)}, từ đứng riêng: ${dfSingle(k)}, cụm âm tiết (cách đếm 7' cũ): ${dfSyllable(k)})`])),
     banAn: {
       tapAn: hide.size, conLai: an.length, boThemChuoiCon: extraHidden.length, viDuBoThem: extraHidden.slice(0, 10),
       hang30MaAn: inList(an), maCoBienTheChuaHangAn: variants(an),

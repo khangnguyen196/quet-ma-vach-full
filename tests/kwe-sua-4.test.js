@@ -79,7 +79,7 @@ const PHONE_N6 = {
 const PHONE_TEXT = {
   namduong: ["SINCE 1951", "NamDuong", "NUC TUONG", "DÂM", "DÃC", "SAT OSUNG X", "CON MÉG DEN Chinh hilu", "500ml"],
   coop: ["COOP", "Select", "Mui Bin Tinh Sãy l-t", "IODIZES REFINED SEA SALT"],
-  vinamilk1l: ["Vinamilk", "EST 100 % 1976", "SÜA TUOI", "SUA TUO1 TIÉT TRUNG", "IT DUONG\\\" 1lit"],
+  vinamilk1l: ["Vinamilk", "EST 100 % 1976", "SÜA TUOI", "SUA TUO1 TIÉT TRUNG", 'IT DUONG" 1lit'],
   vinamilkHop: ["VINAMILK", "100%", "Sña", "Tuoi", "Không Đung", "Thé Tich Thuc KHÓNG"],
 };
 

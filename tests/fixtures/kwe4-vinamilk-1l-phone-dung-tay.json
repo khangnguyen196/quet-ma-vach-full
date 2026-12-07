@@ -1,12 +1,12 @@
 {
- "ghiChu": "DỰNG TAY (đợt kwe-sua-4 P0.2), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại thật; chỉ để kiểm hồi quy. Chữ chép đúng từng ký tự từ chữ OCR chủ dự án chép trên màn hình điện thoại (yêu cầu kwe-sua-4), mỗi dòng hiện = một hàng (rowLineInfo nối khung cùng hàng bằng dấu cách), theo thứ tự dòng của yêu cầu. Quy trình khung: mọi khung là hình chữ nhật thẳng, xếp từ trên xuống theo thứ tự dòng, khung các dòng trên dưới không chồng nhau (cách nhau ≥ 10 px), score 0,95; chiều cao nguyên chọn sao cho N6 HIỆN CÓ (src/keywords.js, đợt kwe-sua-3) ra ĐÚNG câu chủ dự án thấy trên điện thoại (neo vào câu ĐÃ THẤY, không vào câu mong muốn). Không có ảnh trong repo. Sữa tươi Vinamilk 1L. Dòng 'EST 100 % 1976' dựng thành 3 khung cùng hàng ('EST', '100 %', '1976'; chữ hiện vẫn là 'EST 100 % 1976'): N6 chỉ ra 'EST' ở đầu câu khi 'EST' là một khung riêng (mảnh logo 1 từ chữ hoa ở nửa trên); một khung 3 từ thì không là logo. 'SÜA TUOI' (h 120 = hmax) cũng là mảnh logo; EST (1 từ) + SÜA TUOI (2 từ) = 3 từ ≤ 3. 3 dòng to nhất còn lại: 'Vinamilk' 80 > 'IT DUONG…' 60 > 'SUA TUO1 TIÉT TRUNG' 50 (SUA trùng, TUO1 / 1lit có số nên bỏ). Dấu '\\' trong dòng cuối chép đúng chữ của yêu cầu (có thể là ký tự thoát khi chép), không ảnh hưởng từ.",
+ "ghiChu": "DỰNG TAY (đợt kwe-sua-4 P0.2), KHÔNG phải đầu ra OCR thật, KHÔNG có tọa độ điện thoại thật; chỉ để kiểm hồi quy. Chữ chép đúng từng ký tự từ chữ OCR chủ dự án chép trên màn hình điện thoại (yêu cầu kwe-sua-4), mỗi dòng hiện = một hàng (rowLineInfo nối khung cùng hàng bằng dấu cách), theo thứ tự dòng của yêu cầu. Quy trình khung: mọi khung là hình chữ nhật thẳng, xếp từ trên xuống theo thứ tự dòng, khung các dòng trên dưới không chồng nhau (cách nhau ≥ 10 px), score 0,95; chiều cao nguyên chọn sao cho N6 HIỆN CÓ (src/keywords.js, đợt kwe-sua-3) ra ĐÚNG câu chủ dự án thấy trên điện thoại (neo vào câu ĐÃ THẤY, không vào câu mong muốn). Không có ảnh trong repo. Sữa tươi Vinamilk 1L. Dòng 'EST 100 % 1976' dựng thành 3 khung cùng hàng ('EST', '100 %', '1976'; chữ hiện vẫn là 'EST 100 % 1976'): N6 chỉ ra 'EST' ở đầu câu khi 'EST' là một khung riêng (mảnh logo 1 từ chữ hoa ở nửa trên); một khung 3 từ thì không là logo. 'SÜA TUOI' (h 120 = hmax) cũng là mảnh logo; EST (1 từ) + SÜA TUOI (2 từ) = 3 từ ≤ 3. 3 dòng to nhất còn lại: 'Vinamilk' 80 > 'IT DUONG…' 60 > 'SUA TUO1 TIÉT TRUNG' 50 (SUA trùng, TUO1 / 1lit có số nên bỏ). Dòng cuối là IT DUONG\" 1lit (có dấu nháy kép, không có dấu gạch chéo ngược; chủ dự án xác nhận 07/12/2026); bản trước có thêm dấu gạch chéo ngược thừa do gõ trong prompt, đã bỏ ở lệch luật 2 (kwe-sua-4-luat-lech-2.md).",
  "dungTay": true,
  "chuDienThoai": [
   "Vinamilk",
   "EST 100 % 1976",
   "SÜA TUOI",
   "SUA TUO1 TIÉT TRUNG",
-  "IT DUONG\\\" 1lit"
+  "IT DUONG\" 1lit"
  ],
  "cauN6DienThoai": "EST SÜA TUOI Vinamilk DUONG TIÉT TRUNG 1l",
  "nhan": {
@@ -149,7 +149,7 @@
    ]
   },
   {
-   "text": "IT DUONG\\\" 1lit",
+   "text": "IT DUONG\" 1lit",
    "score": 0.95,
    "poly": [
     [
