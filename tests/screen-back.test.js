@@ -78,6 +78,15 @@ function recordError(before, after, move) {
  * điều kiện của hàm: backInfo[to] giữ nguyên như trước bước, và khi to là màn có nút quay lại thì backInfo[to] (nếu có)
  * không trỏ về from (from cũng là màn có nút quay lại → cặp trỏ về nhau). to là Tra Google / Quét mã thì backInfo[to] cũ
  * có thể trỏ về from nhưng không bao giờ dùng để quay lại (ca pantry → google sau khi google → pantry), nên không tính.
+ *
+ * Vòng 5 (G1 reviewer vòng 4), giới hạn của kiểm này (giữ cả 2 vế, không đổi logic):
+ * - Vế 1 `after.back[to] !== before.back[to]` chỉ kiểm MÔ HÌNH: step() chỉ ghi backInfo khi move.recorded là true, nên
+ *   với mọi hàm (thật hay giả) vế này không bao giờ bắt được gì; nó canh trường hợp sau này ai đó sửa step().
+ * - Vế 2 (to là Tủ đồ / So sánh mà backInfo[to] trỏ về from cũng là Tủ đồ / So sánh) với hàm thật trùng bất biến (iv):
+ *   from đang có backInfo[from] trỏ về to (vì miễn ghi) + backInfo[to] trỏ về from = cặp trỏ về nhau.
+ * - Bằng chứng hàm giả "xét nhầm chiều" (ruleWrongSide) sai là pairErrors > 0 (test (d)); số exemptErrors của hàm giả
+ *   đó có lẫn báo nhầm (vế 2 coi mọi bước miễn ghi có backInfo[to] trỏ về from là lỗi, kể cả khi không tạo cặp), nên
+ *   chỉ dùng như dấu hiệu "> 0", không phải số ca sai thật.
  */
 function exemptError(before, after, move) {
   if (!move || move.isBack || move.recorded) return null;
