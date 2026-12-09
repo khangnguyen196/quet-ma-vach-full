@@ -64,8 +64,30 @@ function checkHeader(html) {
     if (!c) out.push('nút "Tính năng khác" thiếu aria-controls');
     else if (!openTag(html, c[1])) out.push(`aria-controls trỏ tới #${c[1]} không có trong trang`);
   }
-  for (const id of ["btnGoogle", "btnPantry", "pantryCount", "btnCompare", "btnGoogleBack"]) {
+  for (const id of HEADER_IDS) {
     if (!openTag(html, id)) out.push(`thiếu #${id}`);
+  }
+  return out;
+}
+// Vòng 2: thêm các id main.js dùng ngay lúc nạp (addEventListener / textContent / focus trên phần tử): mất 1 id là app
+// hỏng ngay khi mở (gọi hàm trên null).
+const HEADER_IDS = ["btnGoogle", "btnPantry", "pantryCount", "btnCompare", "btnGoogleBack",
+  "btnLookup", "btnMore", "moreMenu", "btnGoogleSignIn", "googleLoginErr", "lookupTitle"];
+
+// (a2, vòng 2) Màn mặc định trong main.js (`let screenNow = "…"`) khớp màn KHÔNG hidden trong index.html: màn có id
+// "screen" + tên khóa viết hoa chữ đầu (google → #screenGoogle) không hidden, 3 màn còn lại hidden.
+const SCREEN_KEYS = ["lookup", "pantry", "compare", "google"];
+const screenId = (k) => "screen" + k[0].toUpperCase() + k.slice(1);
+function checkDefaultScreen(main, html) {
+  const m = /^let screenNow = "(\w+)";/m.exec(main);
+  if (!m) return ['main.js thiếu dòng `let screenNow = "…";`'];
+  if (!SCREEN_KEYS.includes(m[1])) return [`screenNow = "${m[1]}" không phải màn có thật`];
+  const out = [];
+  for (const k of SCREEN_KEYS) {
+    const t = openTag(html, screenId(k));
+    if (!t) { out.push(`thiếu #${screenId(k)}`); continue; }
+    if (k === m[1] && hasHidden(t)) out.push(`screenNow = "${k}" nhưng #${screenId(k)} có hidden`);
+    if (k !== m[1] && !hasHidden(t)) out.push(`#${screenId(k)} không hidden nhưng màn mặc định là "${m[1]}"`);
   }
   return out;
 }
@@ -80,9 +102,12 @@ function checkLogin(files) {
   const main = files["main.js"] || "";
   const at = main.indexOf("signInWithOAuth(");
   if (at < 0) { out.push("signInWithOAuth( phải nằm trong main.js"); return out; }
+  // Vòng 2 (G3): chỉ nhận định nghĩa hàm ĐẦU DÒNG (regex /^(async\s+)?function\s+NAME\b/m), không lấy nhầm chữ
+  // "function NAME" trong comment đứng trước định nghĩa.
   let name = null;
-  for (const f of main.slice(0, at).matchAll(/(?:async\s+)?function\s+(\w+)\s*\(/g)) name = f[1];
-  if (!name || !blockFrom(main, main.indexOf(`function ${name}`)).includes("signInWithOAuth(")) {
+  for (const f of main.slice(0, at).matchAll(/^(?:async\s+)?function\s+(\w+)\s*\(/gm)) name = f[1];
+  const def = name ? new RegExp(`^(?:async\\s+)?function\\s+${name}\\b`, "m").exec(main) : null;
+  if (!def || !blockFrom(main, def.index).includes("signInWithOAuth(")) {
     out.push("signInWithOAuth( phải nằm trong một hàm có tên (hàm đăng nhập dùng chung)");
     return out;
   }
@@ -124,12 +149,15 @@ describe("index.html: màn mặc định = Tra Google (đọc nguồn)", () => {
     for (const [name, html] of bad) assert.notDeepEqual(checkScreens(html), [], name);
   });
 
-  test('(b) nút "Tính năng khác" có aria-expanded + aria-controls đúng; đủ #btnGoogle #btnPantry #pantryCount #btnCompare #btnGoogleBack', () => {
+  test('(b) nút "Tính năng khác" có aria-expanded + aria-controls đúng; đủ id menu / đăng nhập / #lookupTitle', () => {
     assert.deepEqual(checkHeader(HTML), []);
   });
   test("(b) luật bắt được chuỗi mẫu sai", () => {
-    const ids = '<button id="btnGoogle">G</button><ul id="moreMenu" hidden><li><button id="btnPantry">Tủ đồ (<span id="pantryCount">0</span>)</button></li>'
-      + '<li><button id="btnCompare">So sánh</button></li></ul><button id="btnGoogleBack" hidden>x</button>';
+    const ids = '<button id="btnGoogle">G</button><ul id="moreMenu" hidden><li><button id="btnLookup">Quét mã vạch</button></li>'
+      + '<li><button id="btnPantry">Tủ đồ (<span id="pantryCount">0</span>)</button></li>'
+      + '<li><button id="btnCompare">So sánh</button></li></ul><button id="btnGoogleBack" hidden>x</button>'
+      + '<p id="googleLoginErr"></p><button id="btnGoogleSignIn" hidden>Đăng nhập bằng Google</button>'
+      + '<h2 id="lookupTitle" class="visually-hidden" tabindex="-1">Quét mã vạch</h2>';
     const good = '<button id="btnMore" type="button" aria-expanded="false" aria-controls="moreMenu">Tính năng khác</button>' + ids;
     assert.deepEqual(checkHeader(good), []);
     const bad = [
@@ -138,9 +166,39 @@ describe("index.html: màn mặc định = Tra Google (đọc nguồn)", () => {
       ["thiếu aria-controls", good.replace(' aria-controls="moreMenu"', "")],
       ["aria-controls trỏ sai id", good.replace('aria-controls="moreMenu"', 'aria-controls="menuKhac"')],
       ["mất #pantryCount", good.replace('<span id="pantryCount">0</span>', "0")],
-      ["mất #btnGoogleBack", good.replace('id="btnGoogleBack"', 'id="x"')]
+      ["mất #btnGoogleBack", good.replace('id="btnGoogleBack"', 'id="x"')],
+      // vòng 2: mỗi id mới mất → đỏ
+      ["mất #btnLookup", good.replace('id="btnLookup"', 'id="x"')],
+      ["mất #btnMore", good.replace('id="btnMore" ', "")],
+      ["mất #moreMenu (cả aria-controls trỏ vào)", good.replace('id="moreMenu" ', "")],
+      ["mất #btnGoogleSignIn", good.replace('id="btnGoogleSignIn"', 'id="x"')],
+      ["mất #googleLoginErr", good.replace('id="googleLoginErr"', 'id="x"')],
+      ["mất #lookupTitle", good.replace('id="lookupTitle" ', "")]
     ];
     for (const [name, html] of bad) assert.notDeepEqual(checkHeader(html), [], name);
+    // mỗi id mới mất thì câu lỗi nêu đúng id đó
+    for (const id of ["btnLookup", "btnMore", "moreMenu", "btnGoogleSignIn", "googleLoginErr", "lookupTitle"]) {
+      const html = good.replace(new RegExp(`id="${id}"`), 'id="x"');
+      assert.ok(checkHeader(html).includes(`thiếu #${id}`), id);
+    }
+  });
+
+  test('(a2) màn mặc định của main.js (`let screenNow`) khớp màn không hidden trong index.html', () => {
+    assert.deepEqual(checkDefaultScreen(MAIN, HTML), []);
+  });
+  test("(a2) luật bắt được chuỗi mẫu sai", () => {
+    const html = '<section id="screenGoogle"></section><div id="screenLookup" hidden></div>'
+      + '<section id="screenPantry" hidden></section><section id="screenCompare" hidden></section>';
+    const main = 'const a = 1;\nlet screenNow = "google";\nconst backInfo = {};\n';
+    assert.deepEqual(checkDefaultScreen(main, html), []);
+    const bad = [
+      ["main.js còn màn mặc định cũ lookup", main.replace('"google"', '"lookup"'), html],
+      ["thiếu dòng screenNow", main.replace("let screenNow", "let screenX"), html],
+      ["screenNow tên lạ", main.replace('"google"', '"googl"'), html],
+      ["HTML để Tra Google ẩn", main, html.replace('id="screenGoogle">', 'id="screenGoogle" hidden>')],
+      ["HTML để Tủ đồ hiện", main, html.replace('id="screenPantry" hidden', 'id="screenPantry"')]
+    ];
+    for (const [name, m, h] of bad) assert.notDeepEqual(checkDefaultScreen(m, h), [], name);
   });
 });
 
@@ -164,6 +222,14 @@ describe("main.js: đăng nhập dùng chung + 4 màn (đọc nguồn)", () => {
       ["#authBox không gọi hàm dùng chung", { "main.js": fn + box.replace("startGoogleLogin()", "goToLogin()") + main }]
     ];
     for (const [name, files] of bad) assert.notDeepEqual(checkLogin(files), [], name);
+    // Vòng 2 (G3): comment chứa "function startGoogleLogin" đứng TRƯỚC định nghĩa không làm luật lấy nhầm khối
+    // (bản cũ dùng indexOf: lấy khối "{ bản cũ }" của comment → báo sai dù code đúng).
+    const noisy = { "main.js": "// function startGoogleLogin { bản cũ }\n" + fn + box + main };
+    assert.deepEqual(checkLogin(noisy), [], "comment trước định nghĩa");
+    // ... và hàm chỉ có trong comment (định nghĩa thật là hằng mũi tên) thì đỏ
+    const onlyComment = '// function startGoogleLogin() { bản cũ, nay là hằng\nconst startGoogleLogin = async () => {\n'
+      + '  const { error } = await c.auth.signInWithOAuth({ provider: "google" });\n};\n';
+    assert.notDeepEqual(checkLogin({ "main.js": onlyComment + box + main }), [], "hàm chỉ có trong comment");
   });
 
   test("(d) SCREENS có đủ lookup / pantry / compare / google", () => {
