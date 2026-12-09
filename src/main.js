@@ -514,15 +514,16 @@ async function showScreen(key, focusEl, { opener = null, isBack = false } = {}) 
   for (const s of Object.values(SCREENS)) s.el.hidden = s !== target;
   if (!isBack) backInfo[key] = { key: screenNow, opener };
   screenNow = key;
-  (focusEl || target.title)?.focus();
+  // focusEl không còn nhìn thấy sau khi đổi màn (vd nút đã bị vẽ lại / bị ẩn) thì focus tiêu đề của màn
+  const visible = focusEl?.isConnected && focusEl.getClientRects().length > 0;
+  (visible ? focusEl : target.title)?.focus();
   return true;
 }
 
 /** Nút "← Quay lại" của màn key: về màn trước đó (mặc định google), focus về nút đã mở màn nếu còn nhìn thấy. */
 function goBack(key) {
   const b = backInfo[key] || { key: "google", opener: null };
-  const opener = b.opener?.isConnected && b.opener.getClientRects().length ? b.opener : undefined;
-  return showScreen(b.key, opener, { isBack: true });
+  return showScreen(b.key, b.opener || undefined, { isBack: true });
 }
 
 // Menu "Tính năng khác" (đợt tra-gg-chinh): danh sách hiện / ẩn (#moreMenu), aria-expanded theo trạng thái.

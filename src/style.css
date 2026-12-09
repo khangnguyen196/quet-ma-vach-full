@@ -287,14 +287,14 @@ table.info tr:last-child td { border-bottom: 0; }
 }
 .more-menu[hidden] { display: none; }
 .more-item {
-  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
-  width: 100%; min-height: 44px; padding: 8px 12px;
+  display: block; /* không dùng flex: "Tủ đồ (<span>n</span>)" phải nằm trên 1 dòng */
+  width: 100%; min-height: 44px; padding: 10px 12px;
   border: 0; border-radius: 4px; background: transparent;
   font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 .more-item:hover { background: var(--well); }
-.more-sub { font-size: 14px; font-weight: 400; color: var(--ink-2); }
+.more-sub { display: block; margin-top: 2px; font-size: 14px; font-weight: 400; color: var(--ink-2); }
 #btnMore[aria-expanded="true"] { background: var(--well); }
 
 /* Form thêm vào tủ đồ / sửa món */
