@@ -135,6 +135,8 @@ function checkScreensMap(main) {
 // (e, vòng 3) Luật ghi "màn trước" đi qua hàm thuần shouldRecordBack (src/screen-back.js, test riêng
 // tests/screen-back.test.js): main.js import hàm, showScreen gọi nó, và main.js gán `backInfo[…] =` đúng 1 chỗ, ngay
 // sau lời gọi đó (`if (shouldRecordBack(…)) backInfo[key] = …`). Dòng comment (bắt đầu bằng //, khối /* */) bỏ qua.
+// Vòng 4: cấm thêm `backInfo.<tên> =`, `Object.assign(backInfo`, `delete backInfo`; lời gọi shouldRecordBack( phải
+// đứng trước `screenNow = key` trong thân showScreen.
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 function checkBackWiring(main) {
   const out = [];
@@ -154,6 +156,21 @@ function checkBackWiring(main) {
   if (assigns.length !== 1) out.push(`main.js phải gán backInfo[…] = đúng 1 chỗ (đang có ${assigns.length})`);
   else if (!/if\s*\(\s*shouldRecordBack\(\s*backInfo\s*,\s*screenNow\s*,\s*key\s*,\s*isBack\s*\)\s*\)\s*backInfo\s*\[\s*key\s*\]\s*=/.test(body)) {
     out.push("phép gán backInfo[key] = phải đứng ngay sau if (shouldRecordBack(…)) trong showScreen");
+  }
+  // vòng 4 (G-a): không ghi / xóa backInfo bằng dạng khác (lách luật chống lặp mà phép đếm `backInfo[…] =` không thấy)
+  for (const [label, re] of [
+    ["backInfo.<tên> =", /\bbackInfo\s*\.\s*\w+\s*=(?![=>])/],
+    ["Object.assign(backInfo", /\bObject\s*\.\s*assign\s*\(\s*backInfo\b/],
+    ["delete backInfo", /\bdelete\s+backInfo\b/]
+  ]) {
+    if (re.test(code)) out.push(`main.js không được có ${label} (chỉ ghi backInfo qua shouldRecordBack trong showScreen)`);
+  }
+  // vòng 4 (G-b): lời gọi shouldRecordBack( phải đứng TRƯỚC screenNow = key (đổi chỗ thì from === to, hàm luôn false)
+  if (def) {
+    const callAt = body.search(/\bshouldRecordBack\(/);
+    const setAt = body.search(/\bscreenNow\s*=\s*key\s*;/);
+    if (setAt < 0) out.push("showScreen thiếu screenNow = key");
+    else if (callAt >= 0 && setAt < callAt) out.push("shouldRecordBack( phải được gọi TRƯỚC screenNow = key trong showScreen");
   }
   return out;
 }
@@ -317,8 +334,28 @@ describe("main.js: đăng nhập dùng chung + 4 màn (đọc nguồn)", () => {
         good.replace("  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n",
           "  const rec = shouldRecordBack(backInfo, screenNow, key, isBack);\n  if (rec || isBack) backInfo[key] = { key: screenNow, opener };\n")],
       ["gọi với tham số khác",
-        good.replace("shouldRecordBack(backInfo, screenNow, key, isBack))", "shouldRecordBack(backInfo, screenNow, key, false))")]
+        good.replace("shouldRecordBack(backInfo, screenNow, key, isBack))", "shouldRecordBack(backInfo, screenNow, key, false))")],
+      // vòng 4 (G-a): ghi backInfo bằng dạng khác `backInfo[…] =` (vd trong handler "So sánh với sản phẩm khác")
+      ["gán backInfo.<tên> = ngoài showScreen", good + 'function openCmp() { backInfo.compare = { key: "lookup" }; }\n'],
+      ["gán backInfo . <tên> = có khoảng trắng", good + "function f() { backInfo . pantry = null; }\n"],
+      ["Object.assign(backInfo …)", good + 'function f() { Object.assign(backInfo, { compare: { key: "lookup" } }); }\n'],
+      ["Object.assign( backInfo …) có khoảng trắng", good + "function f() { Object . assign ( backInfo, {} ); }\n"],
+      ["delete backInfo[…]", good + "function f(k) { delete backInfo[k]; }\n"],
+      ["delete backInfo.<tên>", good + "function f() { delete backInfo.compare; }\n"],
+      // vòng 4 (G-b): screenNow = key đứng TRƯỚC lời gọi → from === to, hàm luôn trả false
+      ["đổi chỗ screenNow = key lên trước lời gọi",
+        good.replace("  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n  screenNow = key;\n",
+          "  screenNow = key;\n  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n")],
+      ["thiếu screenNow = key trong showScreen", good.replace("  screenNow = key;\n", "")]
     ];
+    // các mẫu sai trên phải là mẫu khác bản good (tránh replace không khớp thành mẫu "sai" bằng chính good)
+    for (const [name, src] of bad) assert.notEqual(src, good, `mẫu sai "${name}" trùng bản good`);
+    // liệt kê đủ mọi mẫu sai lọt (không dừng ở mẫu đầu)
+    assert.deepEqual(bad.filter(([, src]) => checkBackWiring(src).length === 0).map(([name]) => name), [], "mẫu sai lọt luật");
+    // so sánh / đọc backInfo (không phải gán) vẫn được: ===, =>, ?.key
+    const reads = good + "function g(k) { return backInfo.compare?.key === k || backInfo.pantry == null; }\n"
+      + "const h = () => backInfo[screenNow];\n";
+    assert.deepEqual(checkBackWiring(reads), [], "đọc / so sánh backInfo không tính là gán");
     for (const [name, src] of bad) assert.notDeepEqual(checkBackWiring(src), [], name);
   });
 
