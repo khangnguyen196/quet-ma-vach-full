@@ -137,6 +137,7 @@ function checkScreensMap(main) {
 // sau lời gọi đó (`if (shouldRecordBack(…)) backInfo[key] = …`). Dòng comment (bắt đầu bằng //, khối /* */) bỏ qua.
 // Vòng 4: cấm thêm `backInfo.<tên> =`, `Object.assign(backInfo`, `delete backInfo`; lời gọi shouldRecordBack( phải
 // đứng trước `screenNow = key` trong thân showScreen.
+// Vòng 5: phép đếm tính MỌI phép gán vào backInfo (cả `.tên` / `[…]` lồng nhau và `??=` `||=` `&&=`), phải đúng 1 chỗ.
 const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 function checkBackWiring(main) {
   const out = [];
@@ -152,14 +153,19 @@ function checkBackWiring(main) {
   else if (!/\bshouldRecordBack\(\s*backInfo\s*,\s*screenNow\s*,\s*key\s*,\s*isBack\s*\)/.test(body)) {
     out.push("showScreen phải gọi shouldRecordBack(backInfo, screenNow, key, isBack)");
   }
-  const assigns = [...code.matchAll(/\bbackInfo\s*\[[^\]]*\]\s*=(?![=>])/g)];
-  if (assigns.length !== 1) out.push(`main.js phải gán backInfo[…] = đúng 1 chỗ (đang có ${assigns.length})`);
-  else if (!/if\s*\(\s*shouldRecordBack\(\s*backInfo\s*,\s*screenNow\s*,\s*key\s*,\s*isBack\s*\)\s*\)\s*backInfo\s*\[\s*key\s*\]\s*=/.test(body)) {
+  // vòng 5 (G2 reviewer vòng 4): đếm MỌI phép gán vào backInfo: `backInfo` + 1..n phần `.tên` / `[…]` (cho phép
+  // khoảng trắng, nên bắt cả trường con `backInfo[k].key =`, `backInfo . compare . key =`) + toán tử `=` / `??=` /
+  // `||=` / `&&=`; không tính `==`, `===`, `=>`, `<=`, `>=`, `!=` (đọc / so sánh). Thay phép đếm `backInfo[…] =` +
+  // mục cấm `backInfo.<tên> =` của vòng 4.
+  const assigns = [...code.matchAll(/\bbackInfo(?:\s*(?:\.\s*\w+|\[[^\]]*\]))+\s*(?:\?\?|\|\||&&)?=(?![=>])/g)];
+  if (assigns.length !== 1) {
+    out.push(`main.js phải gán vào backInfo (=, ??=, ||=, &&=, kể cả trường con) đúng 1 chỗ: backInfo[key] = sau if (shouldRecordBack(…)) (đang có ${assigns.length})`);
+  } else if (!/if\s*\(\s*shouldRecordBack\(\s*backInfo\s*,\s*screenNow\s*,\s*key\s*,\s*isBack\s*\)\s*\)\s*backInfo\s*\[\s*key\s*\]\s*=/.test(body)) {
     out.push("phép gán backInfo[key] = phải đứng ngay sau if (shouldRecordBack(…)) trong showScreen");
   }
-  // vòng 4 (G-a): không ghi / xóa backInfo bằng dạng khác (lách luật chống lặp mà phép đếm `backInfo[…] =` không thấy)
+  // vòng 4 (G-a): không ghi / xóa backInfo bằng dạng khác (lách luật chống lặp mà phép đếm phép gán không thấy);
+  // vòng 5: mục `backInfo.<tên> =` gộp vào phép đếm phép gán ở trên
   for (const [label, re] of [
-    ["backInfo.<tên> =", /\bbackInfo\s*\.\s*\w+\s*=(?![=>])/],
     ["Object.assign(backInfo", /\bObject\s*\.\s*assign\s*\(\s*backInfo\b/],
     ["delete backInfo", /\bdelete\s+backInfo\b/]
   ]) {
@@ -346,7 +352,15 @@ describe("main.js: đăng nhập dùng chung + 4 màn (đọc nguồn)", () => {
       ["đổi chỗ screenNow = key lên trước lời gọi",
         good.replace("  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n  screenNow = key;\n",
           "  screenNow = key;\n  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n")],
-      ["thiếu screenNow = key trong showScreen", good.replace("  screenNow = key;\n", "")]
+      ["thiếu screenNow = key trong showScreen", good.replace("  screenNow = key;\n", "")],
+      // vòng 5 (G2 reviewer vòng 4): gán logic (??= ||= &&=) và gán vào trường con (backInfo[k].key =,
+      // backInfo.compare.key =) lọt luật vòng 4; dạng trường con tạo lại được cặp Tủ đồ / So sánh trỏ về nhau
+      ["backInfo[k] ??= x", good + "function f(k, x) { backInfo[k] ??= x; }\n"],
+      ["backInfo.compare ||= x", good + "function f(x) { backInfo.compare ||= x; }\n"],
+      ["backInfo[k] &&= x", good + "function f(k, x) { backInfo[k] &&= x; }\n"],
+      ['backInfo[k].key = "pantry"', good + 'function f(k) { backInfo[k].key = "pantry"; }\n'],
+      ['backInfo.compare.key = "pantry"', good + 'function f() { backInfo.compare.key = "pantry"; }\n'],
+      ["backInfo . compare . key = 1", good + "function f() { backInfo . compare . key = 1; }\n"]
     ];
     // các mẫu sai trên phải là mẫu khác bản good (tránh replace không khớp thành mẫu "sai" bằng chính good)
     for (const [name, src] of bad) assert.notEqual(src, good, `mẫu sai "${name}" trùng bản good`);
@@ -354,7 +368,10 @@ describe("main.js: đăng nhập dùng chung + 4 màn (đọc nguồn)", () => {
     assert.deepEqual(bad.filter(([, src]) => checkBackWiring(src).length === 0).map(([name]) => name), [], "mẫu sai lọt luật");
     // so sánh / đọc backInfo (không phải gán) vẫn được: ===, =>, ?.key
     const reads = good + "function g(k) { return backInfo.compare?.key === k || backInfo.pantry == null; }\n"
-      + "const h = () => backInfo[screenNow];\n";
+      + "const h = () => backInfo[screenNow];\n"
+      // vòng 5: các dạng đọc / so sánh dễ nhầm với toán tử gán mới (||, ?., ==, <=, >=, !=)
+      + 'function i(key, k, a, b, x, y) { const r = backInfo[key] || { key: "google" };\n'
+      + "  return [r, backInfo.compare?.key === k, backInfo.pantry == null, backInfo[a] <= b, backInfo[a] >= b, backInfo.x != y]; }\n";
     assert.deepEqual(checkBackWiring(reads), [], "đọc / so sánh backInfo không tính là gán");
     for (const [name, src] of bad) assert.notDeepEqual(checkBackWiring(src), [], name);
   });
