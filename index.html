@@ -86,7 +86,9 @@
   </section>
 
   <!-- Màn Quét mã vạch (Tra cứu), Tủ đồ, So sánh: chỉ hiện 1 màn, các màn kia có thuộc tính hidden -->
-  <div id="screenLookup" hidden>
+  <!-- Vòng 3: role="region" + aria-labelledby → trình đọc màn hình đọc tên màn "Quét mã vạch" (div không có role thì
+       không được đặt tên bằng aria-labelledby). -->
+  <div id="screenLookup" role="region" aria-labelledby="lookupTitle" hidden>
   <!-- Vòng 2 (tra-gg-chinh): tiêu đề ẩn của màn Quét mã, nhận focus khi mở màn từ menu "Tính năng khác" (không đổi bố cục nhìn thấy). -->
   <h2 id="lookupTitle" class="visually-hidden" tabindex="-1">Quét mã vạch</h2>
   <section aria-label="Quét mã">

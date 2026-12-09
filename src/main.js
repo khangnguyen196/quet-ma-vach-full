@@ -31,6 +31,7 @@ import { buildExport, exportFileName, parseImport, IMPORT_MAX_BYTES } from "./ba
 import { compareWaitMs } from "./compare.js";
 import { initPwa } from "./pwa.js";
 import { cameraControls, nextZoom, zoomLabel } from "./camera.js";
+import { shouldRecordBack } from "./screen-back.js";
 
 initPwa(); // service worker + thanh "Đã có bản mới" (chỉ ở bản build)
 
@@ -487,7 +488,8 @@ const itemEl = (id) => pantryList.querySelector(`li[data-id="${CSS.escape(id)}"]
 // Tra cứu mặc định cũ: xem CLAUDE.md dòng src/main.js (cách quay về đợt tra-gg-chinh).
 const SCREENS = {
   // lookupTitle (vòng 2): tiêu đề ẩn của màn Quét mã, nhận focus khi mở màn từ menu / nút mở không còn nhìn thấy
-  lookup: { el: screenLookup, name: "Tra cứu", title: lookupTitle },
+  // name "Quét mã vạch" (vòng 3): trùng mục menu và #lookupTitle (câu báo khi bận: "…rồi hãy mở Quét mã vạch.")
+  lookup: { el: screenLookup, name: "Quét mã vạch", title: lookupTitle },
   pantry: { el: screenPantry, name: "Tủ đồ", title: pantryTitle, onShow: () => { say(pantryMsg); hideImport(); showPantryList(); } },
   compare: { el: screenCompare, name: "So sánh", title: compareTitle, onShow: () => showCompareScreen() },
   // Tra Google (đợt ocr-kwe-gg): giữ kết quả cũ khi quay lại; chỉ cập nhật phần đăng nhập
@@ -514,10 +516,12 @@ async function showScreen(key, focusEl, { opener = null, isBack = false } = {}) 
   editingId = null; // đóng form sửa tủ đồ
   target.onShow?.();
   for (const s of Object.values(SCREENS)) s.el.hidden = s !== target;
-  // Chống lặp (vòng 2): mở màn key mà key đang là "màn trước" của màn hiện tại (vd Tra Google → So sánh → Tủ đồ → menu
-  // So sánh) thì coi như quay lại, không ghi đè backInfo[key]; nếu ghi, Tủ đồ ↔ So sánh trỏ về nhau và "← Quay lại" đi
-  // qua đi lại mãi. Chỉ Tủ đồ / So sánh có nút quay lại (2 màn), nên luật này đủ chặn mọi vòng lặp.
-  if (!isBack && backInfo[screenNow]?.key !== key) backInfo[key] = { key: screenNow, opener };
+  // Chống lặp (vòng 2, sửa vòng 3; luật ở src/screen-back.js): CHỈ khi màn hiện tại là Tủ đồ / So sánh (2 màn có nút
+  // quay lại), mở màn key mà key đang là "màn trước" của màn hiện tại (vd Tra Google → So sánh → Tủ đồ → menu So sánh)
+  // thì coi như quay lại, không ghi đè backInfo[key]. Màn hiện tại là Tra Google / Quét mã thì luôn ghi (backInfo của 2
+  // màn này không dùng để quay lại, giá trị cũ không được chặn). Vẫn không thể lặp: backInfo.pantry = compare chỉ được
+  // ghi khi backInfo.compare ≠ pantry, và ngược lại, nên 2 màn không bao giờ trỏ về nhau.
+  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };
   screenNow = key;
   // focusEl không còn nhìn thấy sau khi đổi màn (vd nút đã bị vẽ lại / bị ẩn) thì focus tiêu đề của màn
   const visible = focusEl?.isConnected && focusEl.getClientRects().length > 0;
@@ -1573,11 +1577,12 @@ async function googleToken() {
  * Kiểm trước khi gọi máy chủ: chưa đăng nhập → tới phần đăng nhập; đang đăng xuất → nhắc chờ. Trả true nếu gọi được.
  * Vòng 2 (G1): chưa đăng nhập mà nút "Đăng nhập bằng Google" của màn chính đang hiện thì focus nút đó (không cuộn xuống
  * #authBox); không hiện (bản không có đăng nhập / đang kiểm) thì goToLogin() như cũ. Đường 401 không đổi.
+ * Vòng 3 (G3): nút đang bị khóa (đang chuyển sang trang Google) thì focus() vô tác dụng → cũng goToLogin().
  */
 function googleCanSend() {
   if (!authClient || frontButtonState(authState) !== "ready") {
     updateGoogleView();
-    if (!btnGoogleSignIn.hidden) btnGoogleSignIn.focus(); else goToLogin();
+    if (!btnGoogleSignIn.hidden && !btnGoogleSignIn.disabled) btnGoogleSignIn.focus(); else goToLogin();
     return false;
   }
   if (authState.busy) { sayGoogle("Đang đăng xuất, chờ xong rồi thử lại.", true); return false; }
