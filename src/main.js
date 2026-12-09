@@ -51,6 +51,7 @@ const compareCode = [$("#compareCodeA"), $("#compareCodeB")], compareHist = [$("
 const btnExport = $("#btnExport"), importFile = $("#importFile"), importBox = $("#importBox");
 const screenGoogle = $("#screenGoogle"), btnGoogle = $("#btnGoogle"), btnGoogleBack = $("#btnGoogleBack");
 const googleTitle = $("#googleTitle");
+const btnMore = $("#btnMore"), moreMenu = $("#moreMenu"), btnLookup = $("#btnLookup"); // menu "Tính năng khác" (tra-gg-chinh)
 
 if (import.meta.env.VITE_APP_NAME) {
   $("#appName").textContent = import.meta.env.VITE_APP_NAME;
@@ -479,8 +480,10 @@ function showPantryList(list = getPantry()) {
 /** Tìm ô của 1 món theo id (CSS.escape: id lạ có ký tự đặc biệt vẫn không làm hỏng bộ chọn). */
 const itemEl = (id) => pantryList.querySelector(`li[data-id="${CSS.escape(id)}"]`);
 
-// ---- Đổi màn (Tra cứu / Tủ đồ / So sánh) ----
+// ---- Đổi màn (Tra Google / Quét mã vạch / Tủ đồ / So sánh) ----
 // name: tên màn trong câu báo; title: chỗ đặt focus; onShow: vẽ lại màn ngay trước khi hiện.
+// Đợt tra-gg-chinh: màn MẶC ĐỊNH là google (index.html để #screenGoogle hiện sẵn, các màn khác hidden). Quay về màn
+// Tra cứu mặc định cũ: xem CLAUDE.md dòng src/main.js (cách quay về đợt tra-gg-chinh).
 const SCREENS = {
   lookup: { el: screenLookup, name: "Tra cứu" },
   pantry: { el: screenPantry, name: "Tủ đồ", title: pantryTitle, onShow: () => { say(pantryMsg); hideImport(); showPantryList(); } },
@@ -489,11 +492,18 @@ const SCREENS = {
   google: { el: screenGoogle, name: "Tra Google", title: googleTitle, onShow: () => updateGoogleView() }
 };
 
+// Nút "← Quay lại" của Tủ đồ / So sánh (đợt tra-gg-chinh): về MÀN TRƯỚC ĐÓ. backInfo[key] = { key: màn trước, opener:
+// nút đã mở màn } ghi lúc vào màn key (trừ khi vào bằng nút quay lại, để Tủ đồ → So sánh → Quay lại → Quay lại về đúng
+// màn đầu). Chưa có thì về google (màn chính).
+let screenNow = "google";
+const backInfo = {};
+
 /**
  * Chuyển sang 1 màn. focusEl: chỗ đặt focus sau khi chuyển (mặc định là tiêu đề của màn).
- * Trả false nếu không chuyển được (đang mở camera / đọc ảnh).
+ * opts.opener: nút đã mở màn (quay lại thì focus về nút này nếu còn nhìn thấy); opts.isBack: đang quay lại (không ghi
+ * màn trước). Trả false nếu không chuyển được (đang mở camera / đọc ảnh).
  */
-async function showScreen(key, focusEl) {
+async function showScreen(key, focusEl, { opener = null, isBack = false } = {}) {
   const target = SCREENS[key];
   // Đang ở màn đó rồi: chỉ đưa focus về tiêu đề, không vẽ lại (giữ form sửa đang mở và số đang gõ)
   if (!target.el.hidden) { (focusEl || target.title)?.focus(); return true; }
@@ -502,13 +512,46 @@ async function showScreen(key, focusEl) {
   editingId = null; // đóng form sửa tủ đồ
   target.onShow?.();
   for (const s of Object.values(SCREENS)) s.el.hidden = s !== target;
+  if (!isBack) backInfo[key] = { key: screenNow, opener };
+  screenNow = key;
   (focusEl || target.title)?.focus();
   return true;
 }
 
-btnPantry.addEventListener("click", () => showScreen("pantry"));
-btnBack.addEventListener("click", () => showScreen("lookup", btnPantry));
-btnGoogle.addEventListener("click", () => showScreen("google"));
+/** Nút "← Quay lại" của màn key: về màn trước đó (mặc định google), focus về nút đã mở màn nếu còn nhìn thấy. */
+function goBack(key) {
+  const b = backInfo[key] || { key: "google", opener: null };
+  const opener = b.opener?.isConnected && b.opener.getClientRects().length ? b.opener : undefined;
+  return showScreen(b.key, opener, { isBack: true });
+}
+
+// Menu "Tính năng khác" (đợt tra-gg-chinh): danh sách hiện / ẩn (#moreMenu), aria-expanded theo trạng thái.
+// Đóng khi chọn mục, khi bấm Esc (focus về nút mở), khi bấm ra ngoài.
+function setMenu(open) {
+  moreMenu.hidden = !open;
+  btnMore.setAttribute("aria-expanded", String(open));
+}
+btnMore.addEventListener("click", () => setMenu(moreMenu.hidden));
+document.addEventListener("keydown", (ev) => {
+  if (ev.key !== "Escape" || moreMenu.hidden) return;
+  setMenu(false);
+  btnMore.focus();
+});
+document.addEventListener("click", (ev) => {
+  if (moreMenu.hidden || btnMore.contains(ev.target) || moreMenu.contains(ev.target)) return;
+  setMenu(false);
+});
+/** Chọn 1 mục của menu: đóng menu rồi mở màn (quay lại thì focus về nút "Tính năng khác"). */
+function menuPick(key) {
+  setMenu(false);
+  return showScreen(key, undefined, { opener: btnMore });
+}
+
+btnLookup.addEventListener("click", () => menuPick("lookup"));
+btnPantry.addEventListener("click", () => menuPick("pantry"));
+btnBack.addEventListener("click", () => goBack("pantry"));
+btnGoogle.addEventListener("click", () => { setMenu(false); showScreen("google"); });
+// Nút ẩn từ đợt tra-gg-chinh (index.html giải thích); giữ listener để quay về bố cục cũ chỉ cần bỏ hidden.
 btnGoogleBack.addEventListener("click", () => showScreen("lookup", btnGoogle));
 
 // Ủy quyền sự kiện (event delegation): 1 listener trên #result bắt submit của form "Thêm vào tủ đồ",
@@ -698,15 +741,15 @@ function showCompareScreen() {
   drawCompare();
 }
 
-btnCompare.addEventListener("click", () => showScreen("compare"));
-btnCompareBack.addEventListener("click", () => showScreen("lookup", btnCompare));
+btnCompare.addEventListener("click", () => menuPick("compare"));
+btnCompareBack.addEventListener("click", () => goBack("compare"));
 
 // Nút "So sánh với sản phẩm khác" dưới kết quả tra: mở màn So sánh, điền sẵn mã vào bên A.
 result.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button[data-compare-code]");
   if (!btn) return;
   const code = btn.dataset.compareCode;
-  if (await showScreen("compare", compareCode[1])) {
+  if (await showScreen("compare", compareCode[1], { opener: btn })) {
     compareCode[0].value = code;
     // Ô A đã là mã mới: bỏ kết quả so sánh cũ (và lượt so sánh đang chạy dở) để người dùng không tưởng là của mã mới.
     ++compareTurn;
@@ -888,25 +931,39 @@ async function initAuth() {
 // số đã đổi thì lượt đó bị bỏ (không câu lệch, không làm mới phiên). Thư viện tự đăng xuất thì số không đổi.
 let manualSignOuts = 0;
 
+/**
+ * Đăng nhập Google (hàm DÙNG CHUNG, đợt tra-gg-chinh): nút "Đăng nhập bằng Google" của #authBox và của màn chính
+ * (#btnGoogleSignIn) đều gọi hàm này; đây là chỗ DUY NHẤT gọi thư viện mở trang đăng nhập (test tests/man-chinh.test.js).
+ * Lỗi → câu ở authState.error (#authMsg, và #googleLoginErr trên màn chính khi đang chờ đăng nhập).
+ */
+async function startGoogleLogin() {
+  if (!authClient || authState.busy) return;
+  setAuth({ busy: true, error: "" });
+  try {
+    // Chuyển sang trang Google; quay về đúng trang app (Pages hoặc https://localhost:5173/).
+    const { error } = await authClient.auth.signInWithOAuth({ provider: "google", options: { redirectTo: redirectUrl(location) } });
+    if (error) throw error;
+    // trình duyệt đang chuyển trang: giữ nút ở trạng thái bận
+  } catch (e) {
+    console.error(e);
+    setAuth({ busy: false, error: "Không mở được trang đăng nhập Google. Thử lại sau." });
+  }
+}
+
 authBox.addEventListener("click", async (ev) => {
   const btn = ev.target.closest("button[data-auth]");
   if (!btn || !authClient || authState.busy) return;
+  if (btn.dataset.auth === "login") { await startGoogleLogin(); return; }
   if (btn.dataset.auth === "logout") manualSignOuts++;
   setAuth({ busy: true, error: "" });
   try {
-    if (btn.dataset.auth === "login") {
-      // Chuyển sang trang Google; quay về đúng trang app (Pages hoặc https://localhost:5173/).
-      const { error } = await authClient.auth.signInWithOAuth({ provider: "google", options: { redirectTo: redirectUrl(location) } });
-      if (error) throw error;
-      return; // trình duyệt đang chuyển trang: giữ nút ở trạng thái bận
-    }
     // scope "local": chỉ đăng xuất trên máy / trình duyệt này, máy khác vẫn giữ phiên
     const { error } = await authClient.auth.signOut({ scope: "local" });
     if (error) throw error;
     setAuth({ busy: false, session: null });
   } catch (e) {
     console.error(e);
-    setAuth({ busy: false, error: btn.dataset.auth === "login" ? "Không mở được trang đăng nhập Google. Thử lại sau." : "Chưa đăng xuất được. Thử lại sau." });
+    setAuth({ busy: false, error: "Chưa đăng xuất được. Thử lại sau." });
   }
 });
 
@@ -1402,6 +1459,7 @@ frontBox.addEventListener("click", onFrontClick);
 // không được vẽ. Nút "Tra lại" khóa khi đang gọi; ô chọn ảnh không khóa (chọn ảnh mới = hủy lượt cũ).
 const googleLabel = $("#googleLabel"), googleFile = $("#googleFile"), googleLogin = $("#googleLogin");
 const googleLoginText = $("#googleLoginText"), btnGoogleLogin = $("#btnGoogleLogin"), googleMsg = $("#googleMsg");
+const btnGoogleSignIn = $("#btnGoogleSignIn"), googleLoginErr = $("#googleLoginErr"); // lời mời đăng nhập (tra-gg-chinh)
 const googleOcrBox = $("#googleOcrBox"), googleKwBox = $("#googleKwBox"), googleResBox = $("#googleResBox");
 const googleOcr = $("#googleOcr"), googleKeywords = $("#googleKeywords"), googleResults = $("#googleResults");
 let googleTurn = 0;
@@ -1466,8 +1524,16 @@ function setGoogleLoginView() {
   googleLogin.hidden = ready;
   googleLoginText.textContent = st === "hidden"
     ? "Cần đăng nhập để dùng. Bản app này chưa bật đăng nhập (hoặc chưa tải được phần đăng nhập)."
-    : st === "loading" ? "Đang kiểm đăng nhập…" : "Cần đăng nhập để dùng.";
-  btnGoogleLogin.hidden = st !== "login" || !authClient;
+    : st === "loading" ? "Đang kiểm đăng nhập…"
+      : "Cần đăng nhập để dùng: đăng nhập Google để chụp bao bì, đọc chữ và tra Google.";
+  // Đợt tra-gg-chinh: trạng thái "login" = lời mời nổi bật + nút chính "Đăng nhập bằng Google" (hàm dùng chung
+  // startGoogleLogin). Câu lỗi đăng nhập (authState.error, cùng câu với #authMsg) hiện ngay dưới lời mời để nhìn thấy
+  // trên màn chính, không phải cuộn xuống #authBox. "Tới phần đăng nhập" chỉ hiện sau 401 (runGoogleSearch / lỗi ảnh).
+  const invite = st === "login" && !!authClient;
+  googleLogin.classList.toggle("is-invite", invite);
+  btnGoogleSignIn.hidden = !invite;
+  googleLoginErr.textContent = st === "login" ? authState.error || "" : "";
+  btnGoogleLogin.hidden = true;
   return ready;
 }
 
@@ -1477,6 +1543,7 @@ function updateGoogleView() {
   if (!ready || authState.busy) clearGoogle();
 }
 btnGoogleLogin.addEventListener("click", goToLogin);
+btnGoogleSignIn.addEventListener("click", () => { startGoogleLogin(); });
 
 /** Token phiên hiện tại (thư viện tự làm mới); lỗi → "" (searchGoogle / sendOcr báo cần đăng nhập, không gọi mạng). */
 async function googleToken() {

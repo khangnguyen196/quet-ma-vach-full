@@ -278,6 +278,25 @@ table.info tr:last-child td { border-bottom: 0; }
 .topnav { display: flex; flex-wrap: wrap; gap: 8px; flex: 0 1 auto; }
 .topbar .pantry-btn { flex: 0 0 auto; min-height: 44px; font-variant-numeric: tabular-nums; }
 
+/* Menu "Tính năng khác" (đợt tra-gg-chinh): danh sách nằm trong luồng trang ngay dưới thanh trên (không nổi đè), rộng hết
+   cột nên không bao giờ tràn ngang ở màn 360 px. Mỗi mục cao ≥ 44 px. Màu theo biến :root (có bản tối). */
+.more-menu {
+  list-style: none; margin: 10px 0 0; padding: 4px;
+  border: 2px solid var(--rule-strong); border-radius: 6px; background: var(--paper);
+  display: grid; gap: 4px;
+}
+.more-menu[hidden] { display: none; }
+.more-item {
+  display: flex; flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px;
+  width: 100%; min-height: 44px; padding: 8px 12px;
+  border: 0; border-radius: 4px; background: transparent;
+  font-weight: 700; text-align: left; cursor: pointer; overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.more-item:hover { background: var(--well); }
+.more-sub { font-size: 14px; font-weight: 400; color: var(--ink-2); }
+#btnMore[aria-expanded="true"] { background: var(--well); }
+
 /* Form thêm vào tủ đồ / sửa món */
 form.add-pantry {
   margin-top: 24px; padding: 14px; border: 2px solid var(--rule-strong); border-radius: 6px;
@@ -299,6 +318,7 @@ form.pantry-edit { display: grid; gap: 10px; margin-top: 10px; }
 /* Màn Tủ đồ */
 .pantry-head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
 .pantry-head .btn { flex: 0 0 auto; gap: 6px; }
+.pantry-head .btn[hidden] { display: none; } /* #btnGoogleBack ẩn từ đợt tra-gg-chinh */
 .pantry-head h2:focus { outline: none; }
 .pantry-head h2:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 .pantry-legend { margin-top: 8px; font-size: 14px; color: var(--ink-2); }
@@ -558,7 +578,12 @@ table.cmp-table .empty { font-size: 13px; }
 .google-login p { font-size: 15px; }
 .google-login p:empty { display: none; }
 .google-login .actions { margin-top: 8px; }
-.google-login p:empty + .actions { margin-top: 0; }
+/* Cả 2 dòng chữ đều rỗng (sau 401 chỉ còn nút "Tới phần đăng nhập"): nút sát mép trên (đợt tra-gg-chinh thêm #googleLoginErr) */
+.google-login p:empty + p:empty + .actions { margin-top: 0; }
+/* Lời mời đăng nhập trên màn chính (đợt tra-gg-chinh, trạng thái "login"): viền đậm, chữ lớn hơn, câu lỗi màu cảnh báo */
+.google-login.is-invite { border: 2px solid var(--rule-strong); background: var(--paper); padding: 14px 16px; }
+.google-login.is-invite #googleLoginText { font-size: 17px; font-weight: 700; }
+.google-login-err { margin-top: 6px; color: var(--warn); }
 .g-box { margin-top: 18px; padding-top: 12px; border-top: 4px solid var(--rule-strong); scroll-margin: 12px; }
 .g-box:focus { outline: none; }
 .g-box h3 { font-size: 17px; }

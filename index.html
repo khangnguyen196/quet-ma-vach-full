@@ -29,17 +29,63 @@
   <header>
     <div class="topbar">
       <h1 id="appName">Quét mã vạch đồ ăn</h1>
+      <!-- Đợt tra-gg-chinh: "Tra Google" (màn chính) luôn hiện; các tính năng cũ vào qua menu "Tính năng khác"
+           (main.js mở / đóng #moreMenu, đổi aria-expanded; đóng khi chọn mục, Esc, bấm ra ngoài). -->
       <nav class="topnav" aria-label="Màn hình">
-        <button id="btnPantry" class="btn pantry-btn" type="button">Tủ đồ (<span id="pantryCount">0</span>)</button>
-        <button id="btnCompare" class="btn pantry-btn" type="button">So sánh</button>
         <button id="btnGoogle" class="btn pantry-btn" type="button">Tra Google</button>
+        <button id="btnMore" class="btn pantry-btn" type="button" aria-expanded="false" aria-controls="moreMenu">Tính năng khác</button>
       </nav>
     </div>
-    <p>Quét mã trên gói mì, chai nước, hộp bánh… để xem thành phần và dinh dưỡng.</p>
+    <ul id="moreMenu" class="more-menu" aria-label="Tính năng khác" hidden>
+      <li><button id="btnLookup" class="more-item" type="button">Quét mã vạch<span class="more-sub">Chụp mặt trước, lịch sử, hồ sơ dị ứng</span></button></li>
+      <li><button id="btnPantry" class="more-item" type="button">Tủ đồ (<span id="pantryCount">0</span>)</button></li>
+      <li><button id="btnCompare" class="more-item" type="button">So sánh</button></li>
+    </ul>
+    <p>Chụp mặt trước bao bì để app đọc chữ và tra Google.</p>
   </header>
 
-  <!-- Màn Tra cứu, màn Tủ đồ và màn So sánh: chỉ hiện 1 màn, các màn kia có thuộc tính hidden -->
-  <div id="screenLookup">
+  <!-- Tra Google (đợt ocr-kwe-gg; màn MẶC ĐỊNH từ đợt tra-gg-chinh: không có hidden, đứng đầu các màn):
+       ảnh mặt trước → máy chủ OCR → từ khóa (src/tra-google.js) → máy chủ /tra-google.
+       Cần đăng nhập như "Chụp mặt trước". main.js chỉ đổi chữ #googleMsg; 3 khung ẩn sẵn, hiện lần lượt. -->
+  <section id="screenGoogle" aria-labelledby="googleTitle">
+    <div class="pantry-head">
+      <h2 id="googleTitle" tabindex="-1">Tra Google</h2>
+      <!-- Đợt tra-gg-chinh: Tra Google là màn chính, không còn nút quay về Tra cứu (header luôn có menu "Tính năng khác").
+           Giữ nút trong DOM (ẩn) và giữ listener trong main.js để quay về bố cục cũ chỉ cần bỏ hidden. -->
+      <button id="btnGoogleBack" class="btn" type="button" hidden><span aria-hidden="true">←</span> Tra cứu</button>
+    </div>
+    <p class="pantry-legend">Chụp hoặc chọn ảnh mặt trước bao bì: app đọc chữ, rút từ khóa rồi tra Google. Ảnh chỉ gửi lên máy chủ để đọc chữ, máy chủ không lưu ảnh.</p>
+    <div class="actions google-pick">
+      <label id="googleLabel" class="btn primary" hidden>Chụp / chọn ảnh<input id="googleFile" type="file" accept="image/*"></label>
+    </div>
+    <!-- Lời mời đăng nhập (đợt tra-gg-chinh): trạng thái "login" → class is-invite + nút chính "Đăng nhập bằng Google"
+         (#btnGoogleSignIn, gọi hàm đăng nhập dùng chung với #authBox); câu lỗi đăng nhập hiện ở #googleLoginErr.
+         #btnGoogleLogin "Tới phần đăng nhập" chỉ hiện sau 401 (phiên không được máy chủ nhận). -->
+    <div id="googleLogin" class="google-login" hidden>
+      <p id="googleLoginText">Cần đăng nhập để dùng.</p>
+      <p id="googleLoginErr" class="google-login-err"></p>
+      <div class="actions">
+        <button id="btnGoogleSignIn" class="btn primary" type="button" hidden>Đăng nhập bằng Google</button>
+        <button id="btnGoogleLogin" class="btn" type="button" hidden>Tới phần đăng nhập</button>
+      </div>
+    </div>
+    <p id="googleMsg" class="msg" role="status" aria-live="polite"></p>
+    <section id="googleOcrBox" class="g-box" aria-labelledby="googleOcrTitle" hidden>
+      <h3 id="googleOcrTitle">Chữ OCR đọc được</h3>
+      <div id="googleOcr"></div>
+    </section>
+    <section id="googleKwBox" class="g-box" aria-labelledby="googleKwTitle" hidden>
+      <h3 id="googleKwTitle">Từ khóa rút ra</h3>
+      <div id="googleKeywords"></div>
+    </section>
+    <section id="googleResBox" class="g-box" aria-labelledby="googleResTitle" tabindex="-1" hidden>
+      <h3 id="googleResTitle">Kết quả Google</h3>
+      <div id="googleResults"></div>
+    </section>
+  </section>
+
+  <!-- Màn Quét mã vạch (Tra cứu), Tủ đồ, So sánh: chỉ hiện 1 màn, các màn kia có thuộc tính hidden -->
+  <div id="screenLookup" hidden>
   <section aria-label="Quét mã">
     <div id="reader" class="viewfinder"></div>
     <div class="actions scan-actions">
@@ -101,7 +147,7 @@
   <section id="screenPantry" aria-labelledby="pantryTitle" hidden>
     <div class="pantry-head">
       <h2 id="pantryTitle" tabindex="-1">Tủ đồ</h2>
-      <button id="btnBack" class="btn" type="button"><span aria-hidden="true">←</span> Tra cứu</button>
+      <button id="btnBack" class="btn" type="button"><span aria-hidden="true">←</span> Quay lại</button>
     </div>
     <p class="pantry-legend">Sắp theo hạn sử dụng. <span class="tag soon">Vàng</span> còn 7 ngày trở xuống, <span class="tag expired">Đỏ</span> đã hết hạn.</p>
     <div class="actions pantry-io">
@@ -116,7 +162,7 @@
   <section id="screenCompare" aria-labelledby="compareTitle" hidden>
     <div class="pantry-head">
       <h2 id="compareTitle" tabindex="-1">So sánh</h2>
-      <button id="btnCompareBack" class="btn" type="button"><span aria-hidden="true">←</span> Tra cứu</button>
+      <button id="btnCompareBack" class="btn" type="button"><span aria-hidden="true">←</span> Quay lại</button>
     </div>
     <p class="pantry-legend">Chọn 2 sản phẩm: nhập mã hoặc chọn từ đã quét gần đây.</p>
     <form id="compareForm" class="compare-form" autocomplete="off">
@@ -134,36 +180,6 @@
     </form>
     <p id="compareMsg" class="msg" role="status" aria-live="polite"></p>
     <div id="compareResult"></div>
-  </section>
-
-  <!-- Tra Google (đợt ocr-kwe-gg): ảnh mặt trước → máy chủ OCR → từ khóa (src/tra-google.js) → máy chủ /tra-google.
-       Cần đăng nhập như "Chụp mặt trước". main.js chỉ đổi chữ #googleMsg; 3 khung ẩn sẵn, hiện lần lượt. -->
-  <section id="screenGoogle" aria-labelledby="googleTitle" hidden>
-    <div class="pantry-head">
-      <h2 id="googleTitle" tabindex="-1">Tra Google</h2>
-      <button id="btnGoogleBack" class="btn" type="button"><span aria-hidden="true">←</span> Tra cứu</button>
-    </div>
-    <p class="pantry-legend">Chụp hoặc chọn ảnh mặt trước bao bì: app đọc chữ, rút từ khóa rồi tra Google. Ảnh chỉ gửi lên máy chủ để đọc chữ, máy chủ không lưu ảnh.</p>
-    <div class="actions google-pick">
-      <label id="googleLabel" class="btn primary" hidden>Chụp / chọn ảnh<input id="googleFile" type="file" accept="image/*"></label>
-    </div>
-    <div id="googleLogin" class="google-login" hidden>
-      <p id="googleLoginText">Cần đăng nhập để dùng.</p>
-      <div class="actions"><button id="btnGoogleLogin" class="btn" type="button">Tới phần đăng nhập</button></div>
-    </div>
-    <p id="googleMsg" class="msg" role="status" aria-live="polite"></p>
-    <section id="googleOcrBox" class="g-box" aria-labelledby="googleOcrTitle" hidden>
-      <h3 id="googleOcrTitle">Chữ OCR đọc được</h3>
-      <div id="googleOcr"></div>
-    </section>
-    <section id="googleKwBox" class="g-box" aria-labelledby="googleKwTitle" hidden>
-      <h3 id="googleKwTitle">Từ khóa rút ra</h3>
-      <div id="googleKeywords"></div>
-    </section>
-    <section id="googleResBox" class="g-box" aria-labelledby="googleResTitle" tabindex="-1" hidden>
-      <h3 id="googleResTitle">Kết quả Google</h3>
-      <div id="googleResults"></div>
-    </section>
   </section>
 
   <!-- Tài khoản (đăng nhập Google qua Supabase, không bắt buộc): cuối trang, ngay trước footer, để nút quét luôn ở trên.
