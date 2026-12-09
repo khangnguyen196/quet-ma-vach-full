@@ -132,6 +132,58 @@ function checkScreensMap(main) {
     .map((k) => `SCREENS thiếu khóa ${k}`);
 }
 
+// (e, vòng 3) Luật ghi "màn trước" đi qua hàm thuần shouldRecordBack (src/screen-back.js, test riêng
+// tests/screen-back.test.js): main.js import hàm, showScreen gọi nó, và main.js gán `backInfo[…] =` đúng 1 chỗ, ngay
+// sau lời gọi đó (`if (shouldRecordBack(…)) backInfo[key] = …`). Dòng comment (bắt đầu bằng //, khối /* */) bỏ qua.
+const stripComments = (src) => src.replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
+function checkBackWiring(main) {
+  const out = [];
+  const code = stripComments(main);
+  if (!/^import\s*\{[^}]*\bshouldRecordBack\b[^}]*\}\s*from\s*"\.\/screen-back\.js";/m.test(code)) {
+    out.push('main.js phải import { shouldRecordBack } from "./screen-back.js"');
+  }
+  const def = /^async function showScreen\b/m.exec(code);
+  // thân hàm = khối { … } sau dấu ")" đóng tham số (tham số có khối { opener, isBack } đứng trước)
+  const paramsEnd = def ? code.slice(def.index).search(/\)\s*\{/) : -1;
+  const body = paramsEnd >= 0 ? blockFrom(code, def.index + paramsEnd) : "";
+  if (!def) out.push("thiếu async function showScreen");
+  else if (!/\bshouldRecordBack\(\s*backInfo\s*,\s*screenNow\s*,\s*key\s*,\s*isBack\s*\)/.test(body)) {
+    out.push("showScreen phải gọi shouldRecordBack(backInfo, screenNow, key, isBack)");
+  }
+  const assigns = [...code.matchAll(/\bbackInfo\s*\[[^\]]*\]\s*=(?![=>])/g)];
+  if (assigns.length !== 1) out.push(`main.js phải gán backInfo[…] = đúng 1 chỗ (đang có ${assigns.length})`);
+  else if (!/if\s*\(\s*shouldRecordBack\(\s*backInfo\s*,\s*screenNow\s*,\s*key\s*,\s*isBack\s*\)\s*\)\s*backInfo\s*\[\s*key\s*\]\s*=/.test(body)) {
+    out.push("phép gán backInfo[key] = phải đứng ngay sau if (shouldRecordBack(…)) trong showScreen");
+  }
+  return out;
+}
+
+// (f, vòng 3) #lookupTitle có tabindex="-1" (nhận focus bằng code) và nằm TRONG #screenLookup.
+/** Đoạn HTML của phần tử có id (từ thẻ mở tới thẻ đóng cùng tên, đếm lồng nhau), không có thì null. */
+function elementHtml(html, id) {
+  const open = new RegExp(`<([a-zA-Z][\\w-]*)\\b[^>]*\\bid="${id}"[^>]*>`).exec(html);
+  if (!open) return null;
+  const tag = open[1].toLowerCase();
+  const re = new RegExp(`<(/?)${tag}\\b[^>]*>`, "gi");
+  re.lastIndex = open.index + open[0].length;
+  let depth = 1, m;
+  while ((m = re.exec(html))) {
+    depth += m[1] ? -1 : 1;
+    if (depth === 0) return html.slice(open.index, m.index + m[0].length);
+  }
+  return null;
+}
+function checkLookupTitle(html) {
+  const out = [];
+  const t = openTag(html, "lookupTitle");
+  if (!t) return ["thiếu #lookupTitle"];
+  if (!/\stabindex="-1"/.test(t)) out.push('#lookupTitle phải có tabindex="-1"');
+  const screen = elementHtml(html, "screenLookup");
+  if (!screen) out.push("thiếu #screenLookup (hoặc không có thẻ đóng)");
+  else if (!screen.includes('id="lookupTitle"')) out.push("#lookupTitle phải nằm trong #screenLookup");
+  return out;
+}
+
 describe("index.html: màn mặc định = Tra Google (đọc nguồn)", () => {
   test("(a) #screenGoogle hiện sẵn, #screenLookup / #screenPantry / #screenCompare có hidden", () => {
     assert.deepEqual(checkScreens(HTML), []);
@@ -241,5 +293,52 @@ describe("main.js: đăng nhập dùng chung + 4 màn (đọc nguồn)", () => {
     assert.notDeepEqual(checkScreensMap(good.replace("  compare: { el: c },\n", "")), [], "thiếu compare");
     assert.notDeepEqual(checkScreensMap(good.replace("google:", "googleX:")), [], "đổi tên google");
     assert.notDeepEqual(checkScreensMap("const X = {};"), [], "không có SCREENS");
+  });
+
+  test("(e, vòng 3) showScreen ghi màn trước qua shouldRecordBack, backInfo[…] = đúng 1 chỗ ngay sau lời gọi", () => {
+    assert.deepEqual(checkBackWiring(MAIN), []);
+  });
+  test("(e) luật bắt được chuỗi mẫu sai", () => {
+    const imp = 'import { a } from "./a.js";\nimport { shouldRecordBack } from "./screen-back.js";\n';
+    const fn = "async function showScreen(key, focusEl, { opener = null, isBack = false } = {}) {\n"
+      + "  const target = SCREENS[key];\n"
+      + "  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n"
+      + "  screenNow = key;\n}\n";
+    const note = "// backInfo[key] = { key: màn trước, opener } ghi lúc vào màn key\n";
+    const good = imp + note + "const backInfo = {};\n" + fn;
+    assert.deepEqual(checkBackWiring(good), [], "comment có chữ backInfo[key] = không tính");
+    const bad = [
+      ["không import (như vòng 2)", good.replace('import { shouldRecordBack } from "./screen-back.js";\n', "")],
+      ["import trong comment", good.replace("import { shouldRecordBack }", "// import { shouldRecordBack }")],
+      ["còn điều kiện vòng 2",
+        good.replace("if (shouldRecordBack(backInfo, screenNow, key, isBack))", "if (!isBack && backInfo[screenNow]?.key !== key)")],
+      ["gán thêm 1 chỗ ngoài showScreen", good + "function goBack(k) { backInfo[k] = null; }\n"],
+      ["gán tách khỏi lời gọi",
+        good.replace("  if (shouldRecordBack(backInfo, screenNow, key, isBack)) backInfo[key] = { key: screenNow, opener };\n",
+          "  const rec = shouldRecordBack(backInfo, screenNow, key, isBack);\n  if (rec || isBack) backInfo[key] = { key: screenNow, opener };\n")],
+      ["gọi với tham số khác",
+        good.replace("shouldRecordBack(backInfo, screenNow, key, isBack))", "shouldRecordBack(backInfo, screenNow, key, false))")]
+    ];
+    for (const [name, src] of bad) assert.notDeepEqual(checkBackWiring(src), [], name);
+  });
+
+  test('(f, vòng 3) #lookupTitle có tabindex="-1" và nằm trong #screenLookup', () => {
+    assert.deepEqual(checkLookupTitle(HTML), []);
+  });
+  test("(f) luật bắt được chuỗi mẫu sai", () => {
+    const good = '<div id="screenLookup" role="region" aria-labelledby="lookupTitle" hidden>\n'
+      + '<h2 id="lookupTitle" class="visually-hidden" tabindex="-1">Quét mã vạch</h2>\n'
+      + '<section><div id="reader"></div><div class="actions"><button>x</button></div></section>\n'
+      + "<section id=\"history\"><h2>Đã quét</h2></section>\n</div>\n<section id=\"screenPantry\" hidden></section>";
+    assert.deepEqual(checkLookupTitle(good), []);
+    const outside = good.replace('<h2 id="lookupTitle" class="visually-hidden" tabindex="-1">Quét mã vạch</h2>\n', "")
+      .replace('<section id="screenPantry"', '<h2 id="lookupTitle" class="visually-hidden" tabindex="-1">Quét mã vạch</h2><section id="screenPantry"');
+    const bad = [
+      ["thiếu tabindex", good.replace(' tabindex="-1"', "")],
+      ['tabindex="0" (vào thứ tự Tab)', good.replace('tabindex="-1"', 'tabindex="0"')],
+      ["nằm ngoài #screenLookup", outside],
+      ["mất #lookupTitle", good.replace('id="lookupTitle" ', "")]
+    ];
+    for (const [name, html] of bad) assert.notDeepEqual(checkLookupTitle(html), [], name);
   });
 });
