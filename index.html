@@ -63,6 +63,7 @@
          #btnGoogleLogin "Tới phần đăng nhập" chỉ hiện sau 401 (phiên không được máy chủ nhận). -->
     <div id="googleLogin" class="google-login" hidden>
       <p id="googleLoginText">Cần đăng nhập để dùng.</p>
+      <!-- Cố ý KHÔNG đặt role / aria-live: cùng câu lỗi đã được đọc qua #authMsg (role="status"), đặt thêm thì bị đọc 2 lần. -->
       <p id="googleLoginErr" class="google-login-err"></p>
       <div class="actions">
         <button id="btnGoogleSignIn" class="btn primary" type="button" hidden>Đăng nhập bằng Google</button>
@@ -86,6 +87,8 @@
 
   <!-- Màn Quét mã vạch (Tra cứu), Tủ đồ, So sánh: chỉ hiện 1 màn, các màn kia có thuộc tính hidden -->
   <div id="screenLookup" hidden>
+  <!-- Vòng 2 (tra-gg-chinh): tiêu đề ẩn của màn Quét mã, nhận focus khi mở màn từ menu "Tính năng khác" (không đổi bố cục nhìn thấy). -->
+  <h2 id="lookupTitle" class="visually-hidden" tabindex="-1">Quét mã vạch</h2>
   <section aria-label="Quét mã">
     <div id="reader" class="viewfinder"></div>
     <div class="actions scan-actions">

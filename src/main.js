@@ -40,6 +40,7 @@ const camTools = $("#camTools"), btnTorch = $("#btnTorch"), btnZoom = $("#btnZoo
 const form = $("#manual"), codeInput = $("#codeInput"), msg = $("#msg");
 const result = $("#result"), historyList = $("#historyList");
 const screenLookup = $("#screenLookup"), screenPantry = $("#screenPantry");
+const lookupTitle = $("#lookupTitle"); // tiêu đề ẩn của màn Quét mã (tra-gg-chinh vòng 2)
 const btnPantry = $("#btnPantry"), btnBack = $("#btnBack"), pantryCount = $("#pantryCount");
 const pantryTitle = $("#pantryTitle"), pantryList = $("#pantryList"), pantryMsg = $("#pantryMsg");
 const allergyProfileEl = $("#allergyProfile"), allergyOptions = $("#allergyOptions");
@@ -485,7 +486,8 @@ const itemEl = (id) => pantryList.querySelector(`li[data-id="${CSS.escape(id)}"]
 // Đợt tra-gg-chinh: màn MẶC ĐỊNH là google (index.html để #screenGoogle hiện sẵn, các màn khác hidden). Quay về màn
 // Tra cứu mặc định cũ: xem CLAUDE.md dòng src/main.js (cách quay về đợt tra-gg-chinh).
 const SCREENS = {
-  lookup: { el: screenLookup, name: "Tra cứu" },
+  // lookupTitle (vòng 2): tiêu đề ẩn của màn Quét mã, nhận focus khi mở màn từ menu / nút mở không còn nhìn thấy
+  lookup: { el: screenLookup, name: "Tra cứu", title: lookupTitle },
   pantry: { el: screenPantry, name: "Tủ đồ", title: pantryTitle, onShow: () => { say(pantryMsg); hideImport(); showPantryList(); } },
   compare: { el: screenCompare, name: "So sánh", title: compareTitle, onShow: () => showCompareScreen() },
   // Tra Google (đợt ocr-kwe-gg): giữ kết quả cũ khi quay lại; chỉ cập nhật phần đăng nhập
@@ -512,7 +514,10 @@ async function showScreen(key, focusEl, { opener = null, isBack = false } = {}) 
   editingId = null; // đóng form sửa tủ đồ
   target.onShow?.();
   for (const s of Object.values(SCREENS)) s.el.hidden = s !== target;
-  if (!isBack) backInfo[key] = { key: screenNow, opener };
+  // Chống lặp (vòng 2): mở màn key mà key đang là "màn trước" của màn hiện tại (vd Tra Google → So sánh → Tủ đồ → menu
+  // So sánh) thì coi như quay lại, không ghi đè backInfo[key]; nếu ghi, Tủ đồ ↔ So sánh trỏ về nhau và "← Quay lại" đi
+  // qua đi lại mãi. Chỉ Tủ đồ / So sánh có nút quay lại (2 màn), nên luật này đủ chặn mọi vòng lặp.
+  if (!isBack && backInfo[screenNow]?.key !== key) backInfo[key] = { key: screenNow, opener };
   screenNow = key;
   // focusEl không còn nhìn thấy sau khi đổi màn (vd nút đã bị vẽ lại / bị ẩn) thì focus tiêu đề của màn
   const visible = focusEl?.isConnected && focusEl.getClientRects().length > 0;
@@ -542,10 +547,15 @@ document.addEventListener("click", (ev) => {
   if (moreMenu.hidden || btnMore.contains(ev.target) || moreMenu.contains(ev.target)) return;
   setMenu(false);
 });
-/** Chọn 1 mục của menu: đóng menu rồi mở màn (quay lại thì focus về nút "Tính năng khác"). */
-function menuPick(key) {
+/**
+ * Chọn 1 mục của menu: đóng menu rồi mở màn (quay lại thì focus về nút "Tính năng khác"). Mở màn thất bại (đang bận)
+ * thì focus về nút "Tính năng khác" (vòng 2: mục vừa bấm đã bị ẩn cùng menu, không để focus rơi về body).
+ */
+async function menuPick(key) {
   setMenu(false);
-  return showScreen(key, undefined, { opener: btnMore });
+  const ok = await showScreen(key, undefined, { opener: btnMore });
+  if (!ok) btnMore.focus();
+  return ok;
 }
 
 btnLookup.addEventListener("click", () => menuPick("lookup"));
@@ -1533,6 +1543,8 @@ function setGoogleLoginView() {
   const invite = st === "login" && !!authClient;
   googleLogin.classList.toggle("is-invite", invite);
   btnGoogleSignIn.hidden = !invite;
+  // Vòng 2: đang chuyển sang trang Google (busy) thì khóa nút, như nút của #authBox; pageshow đặt busy: false thì mở lại
+  btnGoogleSignIn.disabled = !!authState.busy;
   googleLoginErr.textContent = st === "login" ? authState.error || "" : "";
   btnGoogleLogin.hidden = true;
   return ready;
@@ -1557,9 +1569,17 @@ async function googleToken() {
   }
 }
 
-/** Kiểm trước khi gọi máy chủ: chưa đăng nhập → tới phần đăng nhập; đang đăng xuất → nhắc chờ. Trả true nếu gọi được. */
+/**
+ * Kiểm trước khi gọi máy chủ: chưa đăng nhập → tới phần đăng nhập; đang đăng xuất → nhắc chờ. Trả true nếu gọi được.
+ * Vòng 2 (G1): chưa đăng nhập mà nút "Đăng nhập bằng Google" của màn chính đang hiện thì focus nút đó (không cuộn xuống
+ * #authBox); không hiện (bản không có đăng nhập / đang kiểm) thì goToLogin() như cũ. Đường 401 không đổi.
+ */
 function googleCanSend() {
-  if (!authClient || frontButtonState(authState) !== "ready") { updateGoogleView(); goToLogin(); return false; }
+  if (!authClient || frontButtonState(authState) !== "ready") {
+    updateGoogleView();
+    if (!btnGoogleSignIn.hidden) btnGoogleSignIn.focus(); else goToLogin();
+    return false;
+  }
   if (authState.busy) { sayGoogle("Đang đăng xuất, chờ xong rồi thử lại.", true); return false; }
   return true;
 }
