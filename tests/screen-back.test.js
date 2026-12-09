@@ -1,4 +1,4 @@
-// Đợt tra-gg-chinh vòng 3: luật ghi "màn trước" cho nút "← Quay lại" (src/screen-back.js).
+// Đợt tra-gg-chinh vòng 3 (+ vòng 4: kiểm bước miễn ghi + bất biến cặp): luật ghi "màn trước" cho nút "← Quay lại" (src/screen-back.js).
 // Mô hình đơn giản của showScreen / goBack trong main.js: màn hiện tại + backInfo; mô hình gọi shouldRecordBack THẬT
 // để quyết có ghi hay không. Kiểm (a) ca cụ thể, (b) vét mọi chuỗi thao tác ngắn, (c) mẫu sai: hàm giả bị bắt.
 // Chạy: npm test
@@ -37,8 +37,9 @@ function step(state, action, rule) {
   const from = state.cur;
   // Mở đúng màn đang ở: showScreen chỉ đưa focus, không làm gì thêm
   if (to === from) return { state, move: null, focus: null };
-  if (rule(state.back, from, to, isBack)) back[to] = { key: from, opener };
-  return { state: { cur: to, back }, move: { from, to, isBack }, focus: isBack ? opener : null };
+  const recorded = rule(state.back, from, to, isBack);
+  if (recorded) back[to] = { key: from, opener };
+  return { state: { cur: to, back }, move: { from, to, isBack, recorded }, focus: isBack ? opener : null };
 }
 
 /** Chạy cả chuỗi thao tác từ màn mặc định google. */
@@ -72,9 +73,29 @@ function recordError(before, after, move) {
   return got === move.from ? null : `${move.from} → ${move.to}: backInfo.${move.to} = ${got}, đúng là ${move.from}`;
 }
 
-/** Vét mọi chuỗi ≤ maxSteps thao tác. Trả { sequences, errors (≤ 5 mẫu), loopErrors, recordErrors }. */
+/**
+ * (iii, vòng 4) Bước tiến được miễn ghi (hàm trả false, không phải quay lại, from !== to): kiểm theo NGHĨA, không chép
+ * điều kiện của hàm: backInfo[to] giữ nguyên như trước bước, và khi to là màn có nút quay lại thì backInfo[to] (nếu có)
+ * không trỏ về from (from cũng là màn có nút quay lại → cặp trỏ về nhau). to là Tra Google / Quét mã thì backInfo[to] cũ
+ * có thể trỏ về from nhưng không bao giờ dùng để quay lại (ca pantry → google sau khi google → pantry), nên không tính.
+ */
+function exemptError(before, after, move) {
+  if (!move || move.isBack || move.recorded) return null;
+  const { from, to } = move;
+  if (after.back[to] !== before.back[to]) return `${from} → ${to} (miễn ghi): backInfo.${to} bị đổi`;
+  const k = after.back[to]?.key;
+  if (BACK_SCREENS.includes(to) && k !== undefined && BACK_SCREENS.includes(k) && k === from) return `${from} → ${to} (miễn ghi): backInfo.${to} trỏ về ${from}`;
+  return null;
+}
+
+/** (iv, vòng 4) Bất biến sau MỌI bước: Tủ đồ và So sánh không cùng lúc trỏ về nhau. */
+function pairError(back) {
+  return back.pantry?.key === "compare" && back.compare?.key === "pantry" ? "Tủ đồ ↔ So sánh trỏ về nhau" : null;
+}
+
+/** Vét mọi chuỗi ≤ maxSteps thao tác. Trả { sequences, errors (≤ 5 mẫu), loopErrors, recordErrors, exemptErrors, pairErrors }. */
 function explore(rule, maxSteps = MAX_STEPS) {
-  const res = { sequences: 0, errors: [], loopErrors: 0, recordErrors: 0 };
+  const res = { sequences: 0, errors: [], loopErrors: 0, recordErrors: 0, exemptErrors: 0, pairErrors: 0 };
   const walk = (state, path) => {
     res.sequences++;
     if (path.length === maxSteps) return;
@@ -82,8 +103,11 @@ function explore(rule, maxSteps = MAX_STEPS) {
       const { state: next, move } = step(state, a, rule);
       const p = [...path, a];
       const le = loopError(next.back), re = recordError(state, next, move);
+      const ee = exemptError(state, next, move), pe = pairError(next.back);
       if (le) { res.loopErrors++; if (res.errors.length < 5) res.errors.push(`${p.join(" → ")}: ${le}`); }
       if (re) { res.recordErrors++; if (res.errors.length < 5) res.errors.push(`${p.join(" → ")}: ${re}`); }
+      if (ee) { res.exemptErrors++; if (res.errors.length < 5) res.errors.push(`${p.join(" → ")}: ${ee}`); }
+      if (pe) { res.pairErrors++; if (res.errors.length < 5) res.errors.push(`${p.join(" → ")}: ${pe}`); }
       walk(next, p);
     }
   };
@@ -116,6 +140,8 @@ function failedCases(rule) {
 // Hàm giả cho mẫu sai
 const ruleV2 = (back, from, to, isBack) => !isBack && from !== to && back[from]?.key !== to; // luật vòng 2
 const ruleAlways = (back, from, to, isBack) => !isBack && from !== to; // luật vòng 1: luôn ghi
+// vòng 4: chống lặp xét nhầm chiều (miễn khi backInfo[to] đã trỏ về from, thay vì backInfo[from] trỏ về to)
+const ruleWrongSide = (back, from, to, isBack) => !isBack && from !== to && !(BACK_SCREENS.includes(from) && back[to]?.key === from);
 
 describe("screen-back.js: shouldRecordBack (tra-gg-chinh vòng 3)", () => {
   test("BACK_SCREENS = Tủ đồ, So sánh, đóng băng", () => {
@@ -141,7 +167,7 @@ describe("screen-back.js: shouldRecordBack (tra-gg-chinh vòng 3)", () => {
     }
   });
 
-  test(`(b) vét mọi chuỗi ≤ ${MAX_STEPS} bước: không vòng quay lại, bước tiến ghi đúng màn trước`, () => {
+  test(`(b) vét mọi chuỗi ≤ ${MAX_STEPS} bước: không vòng quay lại, bước tiến ghi đúng màn trước, bước miễn ghi giữ nguyên, Tủ đồ ↔ So sánh không trỏ về nhau`, () => {
     const t0 = Date.now();
     const r = explore(shouldRecordBack);
     const ms = Date.now() - t0;
@@ -160,5 +186,17 @@ describe("screen-back.js: shouldRecordBack (tra-gg-chinh vòng 3)", () => {
     const always = explore(ruleAlways);
     assert.ok(always.loopErrors > 0, "vét với luật luôn ghi phải bắt vòng quay lại (i)");
     assert.ok(failedCases(ruleAlways).includes("(g)"), "luật luôn ghi phải trượt ca (g)");
+  });
+
+  test("(d, vòng 4) mẫu sai: luật luôn ghi trượt bất biến Tủ đồ ↔ So sánh; luật xét nhầm chiều trượt kiểm bước miễn ghi", () => {
+    const real = explore(shouldRecordBack);
+    assert.equal(real.exemptErrors, 0);
+    assert.equal(real.pairErrors, 0);
+    const always = explore(ruleAlways);
+    assert.ok(always.pairErrors > 0, "luật luôn ghi phải trượt bất biến (iv)");
+    const wrong = explore(ruleWrongSide);
+    assert.ok(wrong.exemptErrors > 0, "luật xét nhầm chiều phải trượt kiểm bước miễn ghi (iii)");
+    assert.ok(wrong.pairErrors > 0, "luật xét nhầm chiều phải trượt bất biến (iv)");
+    console.info(`screen-back mẫu sai: luôn ghi cặp ${always.pairErrors}; nhầm chiều miễn ghi ${wrong.exemptErrors}, cặp ${wrong.pairErrors}`);
   });
 });
